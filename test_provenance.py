@@ -45,6 +45,30 @@ class Provenance(unittest.TestCase):
         self.assertEqual(set(obs), {"local", "another"})
         self.assertEqual(obs["local"]["version"], 2)
 
+    def test_protected_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp).resolve()
+            source = d / "source"
+            source.mkdir(mode=0o700)
+            state = d / "state"
+            state.mkdir(mode=0o700)
+            for path in (state / "STATUS.json", state / "archive.sqlite3",
+                         state / "Recaps.json", source / "metadata.json"):
+                with self.assertRaises(p.Problem):
+                    p.refresh(path, host="one", state=state, folder=source)
+                self.assertFalse(path.exists())
+            path = state / "metadata.json"
+            path.write_text("{}")
+            path.chmod(0o644)
+            with self.assertRaises(p.Problem):
+                p.save(path, {"private": True})
+            with self.assertRaises(p.Problem):
+                p.load(path)
+            path.chmod(0o600)
+            path.write_text('{"unrelated": true}')
+            with self.assertRaises(p.Problem):
+                p.refresh(path, host="one", state=state, folder=source)
+
     def test_private_refresh(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp).resolve()

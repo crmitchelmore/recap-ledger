@@ -147,9 +147,9 @@ class Command(Sandbox):
         self.assertEqual(json.loads(out)["integrity"], "ok")
 
     def test_cleanup_leftovers_ignores_symlinks(self):
-        orphan_file = self.state / ".recaps-stale"
+        orphan_file = self.state / ".recaps-0123456789abcdef"
         orphan_file.write_text("junk")
-        orphan_dir = self.state / ".snapshot-stale"
+        orphan_dir = self.state / ".snapshot-abcd1234"
         orphan_dir.mkdir(mode=0o700)
         (orphan_dir / "AgentSessionStore.sqlite").write_bytes(b"old")
         outside = self.root / "keep.txt"
@@ -162,6 +162,31 @@ class Command(Sandbox):
         self.assertFalse(orphan_dir.exists())
         self.assertTrue(symlink.is_symlink())
         self.assertEqual(outside.read_text(), "keep")
+
+    def test_cleanup_preserves_unrelated_data(self):
+        folder = self.state / ".snapshot-abcdefgh"
+        folder.mkdir(mode=0o700)
+        keep = [self.state / ".recaps-notes", folder / "notes", folder / r.STORE]
+        for path in keep:
+            path.write_text("keep")
+        self.assertEqual(r.cleanup_leftovers(self.state), 0)
+        for path in keep:
+            self.assertEqual(path.read_text(), "keep")
+
+    def test_backup_does_not_overwrite_concurrent_file(self):
+        self.cli("--source", self.source)
+        target = self.root / "new.sqlite3"
+        publish = r.publish
+
+        def race(out, path, **kwargs):
+            path.write_bytes(b"keep")
+            return publish(out, path, **kwargs)
+
+        with patch.object(r, "publish", side_effect=race):
+            code, report, _ = self.cli("--backup", target)
+        self.assertEqual(code, 1)
+        self.assertIn("already exists", report)
+        self.assertEqual(target.read_bytes(), b"keep")
 
     def test_version_flag(self):
         code, out, err = self.cli("--version")
@@ -239,13 +264,13 @@ class Command(Sandbox):
         self.assertEqual(code, 1)
         self.assertIn("already exists", out)
         # Compact cleans leftovers and runs VACUUM.
-        (self.state / ".recaps-leftover").write_text("stale")
+        (self.state / ".recaps-1234567890abcdef").write_text("stale")
         code, out, _ = self.cli("--compact")
         self.assertEqual(code, 0)
         comp = json.loads(out)
         self.assertTrue(comp["compacted"])
         self.assertEqual(comp["leftovers_removed"], 1)
-        self.assertFalse((self.state / ".recaps-leftover").exists())
+        self.assertFalse((self.state / ".recaps-1234567890abcdef").exists())
         self.assertEqual(self.report.read_bytes(), before_status)
 
     def test_dry_run_cli(self):
@@ -457,7 +482,9 @@ class Command(Sandbox):
 
         eperm = PermissionError(errno.EPERM, "Operation not permitted")
         eacces = PermissionError(errno.EACCES, "Permission denied")
-        self.assertIn("Full Disk Access", r.diagnostic(eperm))
+        with patch.object(sys, "executable", "/private/example/python"):
+            self.assertIn("Full Disk Access", r.diagnostic(eperm))
+            self.assertNotIn("/private", r.diagnostic(eperm))
         self.assertIn("Access denied", r.diagnostic(eacces))
         self.assertIn("Full Disk Access binary:", schedule.grant_hint())
         with patch.object(r, "directory", side_effect=eperm):
@@ -531,6 +558,7 @@ with db:
             [str(vpy), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
             check=True, capture_output=True, text=True, timeout=10).stdout.strip())
         shutil.copytree(repo / "recap_ledger", site / "recap_ledger")
+        (site / "recaps.py").write_text("raise RuntimeError('unrelated module')\n")
         (site / "csv.py").write_text("raise RuntimeError('stdlib shadowed!')\n")
         plist = subprocess.run([str(vpy), "-IB", "-m", "recap_ledger.schedule",
                                 "--source", str(self.source), "--state", str(self.state),

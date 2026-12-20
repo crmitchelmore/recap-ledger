@@ -57,7 +57,9 @@ def _should_not_split(value: str, start: int, end: int) -> bool:
 
 
 def chunks(value: str, limit: int = 950) -> list[str]:
-    """Split text into <=limit code-point chunks without breaking grapheme clusters."""
+    """Split at common grapheme boundaries where possible, within a hard code-point limit."""
+    if type(limit) is not int or limit < 1:
+        raise ValueError("Chunk size must be a positive integer")
     out: list[str] = []
     start, total = 0, len(value)
     while start < total:
@@ -136,7 +138,7 @@ def block(node: Any, nested: bool = False) -> dict[str, Any]:
     if not isinstance(node, (list, tuple)) or len(node) != 3:
         raise Problem("Unexpected Notion block structure")
     kind, value, children = node
-    if (kind not in KINDS or not isinstance(children, list)
+    if (not isinstance(kind, str) or kind not in KINDS or not isinstance(children, list)
             or (children and (kind != "toggle" or nested))
             or (nested and kind in {"toggle", "heading_2"})):
         raise Problem("Unexpected Notion block structure")
@@ -180,6 +182,17 @@ def identifier(value: Any) -> str:
     if not is_notion_id(value):
         raise Problem("Invalid Notion identifier")
     return value
+
+
+def _matches_parent(obj: dict[str, Any], expected: str) -> bool:
+    """Reject conflicting parent metadata on blocks or newly created pages."""
+    if "parent" not in obj:
+        return True
+    parent = obj["parent"]
+    if not isinstance(parent, dict):
+        return False
+    kind = parent.get("type")
+    return kind in ("page_id", "block_id") and parent.get(kind) == expected
 
 
 def _validate_endpoint(endpoint: Any) -> None:
@@ -292,13 +305,15 @@ class Notion:
         for _ in range(MAX_PAGES):
             data = self.request("GET", f"blocks/{parent}/children?" + urlencode(query))
             results = data.get("results")
-            if not isinstance(results, list) or type(data.get("has_more")) is not bool:
+            if (not isinstance(results, list) or type(data.get("has_more")) is not bool
+                    or (not data["has_more"] and data.get("next_cursor") is not None)):
                 raise Problem("Invalid Notion block listing")
             for obj in results:
                 if not isinstance(obj, dict) or "id" not in obj:
                     raise Problem("Invalid Notion block listing")
                 key = identifier(obj["id"])
-                if key in seen or key == parent or obj.get("archived") or obj.get("in_trash"):
+                if (key in seen or key == parent or obj.get("archived") or obj.get("in_trash")
+                        or not _matches_parent(obj, parent)):
                     raise Problem("Inconsistent Notion block listing")
                 seen.add(key)
                 yield obj
@@ -315,8 +330,8 @@ class Notion:
         if not isinstance(obj, dict):
             raise Problem("Unexpected block on managed page")
         kind, has_children = obj.get("type"), obj.get("has_children")
-        content = obj.get(kind) if kind in KINDS else None
-        if (kind not in KINDS or type(has_children) is not bool or not isinstance(content, dict)
+        content = obj.get(kind) if isinstance(kind, str) and kind in KINDS else None
+        if (type(has_children) is not bool or not isinstance(content, dict)
                 or (has_children and (nested or kind != "toggle"))
                 or (nested and kind in {"toggle", "heading_2"})):
             raise Problem("Unexpected block on managed page")
@@ -346,24 +361,35 @@ def fingerprints(nodes: Iterable[Any]) -> list[str]:
     return list(map(fingerprint, nodes))
 
 
+def _progress(old: list[str], new: list[str], live: list[str], *,
+              require_intact: bool = False) -> tuple[int, int, int]:
+    """Validate a pending write. Return shared prefix, next append offset and old blocks left."""
+    prefix = 0
+    while prefix < min(len(old), len(new)) and old[prefix] == new[prefix]:
+        prefix += 1
+    appended = len(live) - len(old)
+    if (0 <= appended <= len(new) - prefix and live[:len(old)] == old
+            and live[len(old):] == new[prefix:prefix + appended]):
+        return prefix, prefix + appended, len(old)
+    # A completed append can be followed by a partial deletion, working backwards.
+    keep = len(live) - (len(new) - prefix)
+    if require_intact or not prefix <= keep <= len(old) or live != old[:keep] + new[prefix:]:
+        raise Problem(DRIFT)
+    return prefix, len(new), keep
+
+
 def reconcile(api: Notion, page: str, old: list[str], target: list[Any],
               initial: tuple[list[str], list[str]] | None = None) -> None:
     """Append the replacement, verify both parts, then retire the old suffix backwards."""
-    page, new, prefix = identifier(page), fingerprints(target), 0
-    while prefix < min(len(old), len(new)) and old[prefix] == new[prefix]:
-        prefix += 1
+    page, new = identifier(page), fingerprints(target)
     ids, live = initial if initial is not None else api.inspect(page)
-    if live == new:
-        return
-    appended = len(live) - len(old)
-    if (0 <= appended < len(new) - prefix and live[:len(old)] == old
-            and live[len(old):] == new[prefix:prefix + appended]):
-        for batch in batches(target[prefix + appended:]):
+    prefix, offset, keep = _progress(old, new, live)
+    if offset < len(new):
+        for batch in batches(target[offset:]):
             api.request("PATCH", f"blocks/{page}/children", {"children": batch})
         ids, live = api.inspect(page)
-    keep = len(live) - (len(new) - prefix)
-    if not prefix <= keep <= len(old) or live != old[:keep] + new[prefix:]:
-        raise Problem(DRIFT)
+        if live != old + new[prefix:]:
+            raise Problem(DRIFT)
     for key in reversed(ids[prefix:keep]):
         api.request("DELETE", "blocks/" + identifier(key))
     if keep != prefix and api.inspect(page)[1] != new:
@@ -402,14 +428,15 @@ def preflight(nodes: Iterable[Any]) -> None:
         pass
 
 
-def _is_adoptable(live: list[str], target_hashes: list[str]) -> bool:
-    return len(live) <= len(target_hashes) and live == target_hashes[:len(live)]
+def _check_baseline(old: list[str], target: list[str], live: list[str]) -> None:
+    # Adopt only an exact prefix when no verified blocks are on record.
+    if live != (old if old else target[:len(live)]):
+        raise Problem(DRIFT)
 
 
 @dataclass
 class _MonthState:
     page: str | None
-    tracked: bool
     old: list[str]
     pending: bool
     invalid_pending: bool
@@ -435,14 +462,16 @@ def _preflight_months(db, parent: str, order: list[str]) -> dict[str, _MonthStat
         changed = plan is not None or hashes != old
         if changed:
             preflight(target)
-        states[month] = _MonthState(page, page is not None, old, plan is not None,
+        states[month] = _MonthState(page, old, plan is not None,
                                     invalid_pending, changed, hashes)
     return states
 
 
-def _match_remote_pages(api: Notion, parent: str, states: dict[str, _MonthState], verify: bool) -> None:
+def _match_remote_pages(api: Notion, parent: str, states: dict[str, _MonthState], verify: bool) -> set[str]:
     titles: dict[str, list[str]] = defaultdict(list)
+    known = set()
     for obj in api.children(parent):
+        known.add(obj["id"])
         kind = obj.get("type")
         if not isinstance(kind, str):
             raise Problem("Invalid Notion block listing")
@@ -459,6 +488,7 @@ def _match_remote_pages(api: Notion, parent: str, states: dict[str, _MonthState]
             state.page = matches[0]
         if verify and not state.changed and state.page and api.inspect(state.page)[1] != state.old:
             raise Problem(DRIFT)
+    return known
 
 
 def sync(db, api: Notion, parent: str, verify: bool = False, *, dry_run: bool = False) -> dict[str, Any]:
@@ -467,22 +497,27 @@ def sync(db, api: Notion, parent: str, verify: bool = False, *, dry_run: bool = 
     tracked = {m for m, in db.execute("SELECT month FROM exports WHERE parent=?", (parent,))}
     order = sorted(active) + sorted(tracked - active)
     states = _preflight_months(db, parent, order)
-    _match_remote_pages(api, parent, states, verify)
+    known = _match_remote_pages(api, parent, states, verify)
     changed = [m for m in order if states[m].changed]
     pending = sorted(m for m in order if states[m].pending)
     if dry_run:
         for month in changed:
             st = states[month]
-            if not st.tracked and st.page and not _is_adoptable(api.inspect(st.page)[1], st.target_hashes):
-                raise Problem(DRIFT)
+            if not st.page:
+                continue
+            live = api.inspect(st.page)[1]
+            if st.pending:
+                _, _, plan = saved(db, parent, month)
+                _progress(st.old, fingerprints(plan), live, require_intact=st.invalid_pending)
+            else:
+                _check_baseline(st.old, st.target_hashes, live)
         return dict(months=len(order), changed=len(changed), resumed=len(pending), dry_run=True)
 
     def apply(month: str, plan: list[Any], old: list[str], resume: bool, initial=None) -> None:
         page, hashes = states[month].page, fingerprints(plan)
         initial = api.inspect(page) if initial is None else initial
         if not resume:
-            if (old and initial[1] != old) or (not old and not _is_adoptable(initial[1], hashes)):
-                raise Problem(DRIFT)
+            _check_baseline(old, hashes, initial[1])
             with db:
                 db.execute("UPDATE exports SET pending=? WHERE parent=? AND month=?",
                            (json.dumps(plan), parent, month))
@@ -496,24 +531,16 @@ def sync(db, api: Notion, parent: str, verify: bool = False, *, dry_run: bool = 
         if states[month].invalid_pending:
             page = states[month].page
             ids, live = api.inspect(page)
-            bad_hashes = fingerprints(plan)
-            prefix = 0
-            while prefix < min(len(old), len(bad_hashes)) and old[prefix] == bad_hashes[prefix]:
-                prefix += 1
-            extra = len(live) - len(old)
-            if (extra < 0 or live[:len(old)] != old
-                    or live[len(old):] != bad_hashes[prefix:prefix + extra]):
-                raise Problem(DRIFT)
+            _progress(old, fingerprints(plan), live, require_intact=True)
             for key in reversed(ids[len(old):]):
                 api.request("DELETE", "blocks/" + identifier(key))
-            if extra and api.inspect(page)[1] != old:
+            if len(live) > len(old) and api.inspect(page)[1] != old:
                 raise Problem("Notion verification failed")
             with db:
                 db.execute("UPDATE exports SET pending=NULL WHERE parent=? AND month=?",
                            (parent, month))
             continue
         apply(month, plan, old, True)
-    known = {st.page for st in states.values() if st.page}
     for month in changed:
         page, old, _ = saved(db, parent, month)
         target = plan_for(db, month)
@@ -527,14 +554,16 @@ def sync(db, api: Notion, parent: str, verify: bool = False, *, dry_run: bool = 
                     "parent": {"page_id": parent},
                     "properties": {"title": {"type": "title", "title": rich("Siri Recaps · " + month)}}})
                 created = identifier(response["id"]) if isinstance(response, dict) and "id" in response else None
-                if not created or created == parent or created in known:
+                if (not created or created == parent or created in known
+                        or response.get("object", "page") != "page"
+                        or response.get("archived") or response.get("in_trash")
+                        or not _matches_parent(response, parent)):
                     raise Problem("Unexpected Notion page identity")
                 states[month].page = created
                 known.add(created)
             else:
                 initial = api.inspect(states[month].page)
-                if not _is_adoptable(initial[1], hashes):
-                    raise Problem(DRIFT)
+                _check_baseline(old, hashes, initial[1])
             with db:
                 db.execute("INSERT INTO exports VALUES(?,?,?,'[]',NULL)", (parent, month, states[month].page))
         apply(month, target, old, False, initial)

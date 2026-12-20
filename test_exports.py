@@ -152,6 +152,14 @@ class Formats(Sandbox):
         self.assertIn("  - Alpha\n    Beta\n", text)
         self.assertIn("  - Gamma\n", text)
 
+    def test_org_overlapping_delimiters(self):
+        payload = "[[[shell:example]] {{{{macro}}} <<<<radio>>>"
+        self.load(blob(1, title=payload, summary=payload))
+        text = self.render("org")
+        for active in ("[[", "{{{", "<<<"):
+            self.assertNotIn(active, text)
+        self.assertIn(payload, text.replace("\u200b", ""))
+
     def test_org_format(self):
         self.load(blob(
             1, title="TODO Plan\n* Injected :work:tag:",
@@ -431,7 +439,7 @@ class Publication(Sandbox):
 
     def test_custom_output_staging_sweep(self):
         self.folder.mkdir(mode=0o700)
-        orphan = self.folder / ".recaps-orphan"
+        orphan = self.folder / ".recaps-0123456789abcdef"
         orphan.write_text("partial")
         sentinel = self.root / "sentinel.txt"
         sentinel.write_text("keep")

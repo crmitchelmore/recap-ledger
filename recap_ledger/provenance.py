@@ -6,6 +6,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from recap_ledger.private_io import Problem, private_dir, private_file, locked, publish, staged
+
 LONDON = ZoneInfo("Europe/London")
 EPOCH = datetime(2001, 1, 1, tzinfo=timezone.utc)
 FIELDS = ("createdAt", "captureInterval", "sourceInterval", "wasManualCapture",
@@ -39,29 +41,50 @@ def merge(saved, rows):
             obs[host] = item
     return saved
 
+def _check_path(path: Path):
+    from recap_ledger.recaps import SOURCE
+    name = path.name.casefold()
+    if (path.is_relative_to(SOURCE) or not name.endswith(".json")
+            or name in {"status.json", "recaps.json"}
+            or name.startswith((".recaps-", ".snapshot-"))):
+        raise Problem("Use a dedicated metadata JSON file outside the source")
+    private_dir(path.parent, create=False)
+    return private_file(path)
+
+
 def load(path):
-    return json.loads(path.read_text()) if path.exists() else {}
+    if _check_path(path) is None:
+        return {}
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(saved, dict) or any(
+            not isinstance(entry, dict) or not isinstance(entry.get("observations"), dict)
+            for entry in saved.values()):
+        raise Problem("Unexpected metadata file structure")
+    return saved
+
 
 def refresh(path, extra=(), *, host, state=None, folder=None):
-    from recap_ledger.recaps import discover, STATE
-    from recap_ledger.private_io import private_dir, private_file, locked
+    from recap_ledger.recaps import discover, STATE, SOURCE, _overlaps
     state = state or STATE
+    if folder is not None:
+        folder = Path(folder).expanduser().absolute()
+    for source in (SOURCE, folder):
+        if source is not None and (_overlaps(state, source) or path.is_relative_to(source)):
+            raise Problem("Keep metadata and state outside the source")
     private_dir(state)
-    private_dir(path.parent, create=False)
     with locked(state):
-        private_file(path)
         data = merge(load(path), extra)
         merge(data, extract(discover(folder, state), host))
         save(path, data)
     return data
 
 def save(path, data):
-    from recap_ledger.private_io import publish, staged
+    existing = _check_path(path)
     encoded = json.dumps(data, ensure_ascii=False, sort_keys=True, allow_nan=False)
-    if not path.exists() or path.read_text() != encoded:
+    if existing is None or path.read_text(encoding="utf-8") != encoded:
         with staged(path) as tmp:
             tmp.write(encoded.encode("utf-8"))
-            publish(tmp, path)
+            publish(tmp, path, replace=existing is not None)
 
 def pretty(row, saved):
     obs = saved.get(row["id"], {}).get("observations", {})

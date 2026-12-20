@@ -1,5 +1,5 @@
 """Archive Siri Recaps privately. Export only to explicitly selected destinations."""
-import argparse, base64, errno, json, os, re, shutil, signal, sqlite3, ssl, stat, subprocess, sys, tempfile, threading, time, unicodedata, uuid
+import argparse, base64, errno, json, os, re, signal, sqlite3, ssl, stat, subprocess, sys, tempfile, threading, time, unicodedata, uuid
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -92,7 +92,16 @@ def _copy_entry(fd: int, name: str, info, dest: Path) -> bool:
         regular(current)
         out_fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | CLOEXEC, 0o600)
         with os.fdopen(out_fd, "wb") as out:
-            shutil.copyfileobj(src, out, 1024 * 1024)
+            # Never chase an actively growing WAL beyond the preflight size.
+            remaining = info[2]
+            while remaining:
+                chunk = src.read(min(remaining, 1024 * 1024))
+                if not chunk:
+                    return False
+                out.write(chunk)
+                remaining -= len(chunk)
+            if src.read(1):
+                return False
         return dest.stat().st_size == info[2]
 
 
@@ -403,7 +412,7 @@ def backup_archive(db: sqlite3.Connection, target: Path) -> dict[str, Any]:
                 raise Problem("Backup integrity check failed")
         fd = os.open(out._basename, os.O_RDWR | os.O_NOFOLLOW | CLOEXEC, dir_fd=out._dir_fd)
         with _StagedFile(os.fdopen(fd, "rb+"), out.name, out._basename, out._dir_fd) as synced:
-            publish(synced, target)
+            publish(synced, target, replace=False)
     info = private_file(target)
     return dict(backup="ok", bytes=info.st_size if info else target.stat().st_size)
 
@@ -626,7 +635,7 @@ def diagnostic(error: BaseException) -> str:
     if isinstance(error, sqlite3.Error) and getattr(error, "sqlite_errorname", "") == "SQLITE_READONLY_ROLLBACK":
         return "Interrupted archive write. Run a collection to recover"
     if isinstance(error, PermissionError) and error.errno == errno.EPERM:
-        return f"Full Disk Access required. Grant Full Disk Access to {Path(sys.executable).resolve()}"
+        return "Operation denied. Check permissions and Full Disk Access for the running application"
     for exc_type, message in DIAGNOSTICS:
         if isinstance(error, exc_type):
             return message

@@ -168,14 +168,14 @@ def plain_text(items: Iterable[Record]) -> Iterator[str]:
                     yield from _indent_lines(value, "  - ", "    ")
 
 
+ORG_DELIMITER = re.compile(r"\[(?=\[)|\{(?=\{\{)|<(?=<<)")
 ORG_INLINE_CODE = re.compile(r"\b(src|call)_", re.IGNORECASE)
 ORG_TIMESTAMP = re.compile(r"<(?=[0-9]{4}-[0-9]{2}-[0-9]{2})")
 ORG_TAG_GROUP = re.compile(r":(?=[A-Za-z0-9_@#%]+:)")
 
 
 def _org_neutralize(value: str) -> str:
-    value = (value.replace("[[", "[\u200b[").replace("{{{", "{\u200b{{")
-             .replace("<<<", "<\u200b<<"))
+    value = ORG_DELIMITER.sub(lambda match: match[0] + "\u200b", value)
     value = ORG_INLINE_CODE.sub("\\1\u200b_", value)
     value = ORG_TIMESTAMP.sub("<\u200b", value)
     return ORG_TAG_GROUP.sub(":\u200b", value)

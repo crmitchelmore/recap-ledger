@@ -149,7 +149,11 @@ def _clear_snapshot_dir(parent_fd: int, name: str) -> bool:
     except OSError:
         return False
     try:
-        for entry in os.listdir(sub):
+        entries = os.listdir(sub)
+        allowed = {"AgentSessionStore.sqlite" + suffix for suffix in ("", "-wal", "-shm", "-journal")}
+        if set(entries) - allowed:
+            return False
+        for entry in entries:
             try:
                 if stat.S_ISREG(os.stat(entry, dir_fd=sub, follow_symlinks=False).st_mode):
                     os.unlink(entry, dir_fd=sub)
@@ -169,7 +173,7 @@ def cleanup_staging(folder: Path) -> int:
     removed = 0
     with directory(folder) as fd:
         for name in os.listdir(fd):
-            if not name.startswith(".recaps-"):
+            if not re.fullmatch(r"\.recaps-[0-9a-f]{16}", name):
                 continue
             try:
                 info = os.stat(name, dir_fd=fd, follow_symlinks=False)
@@ -186,7 +190,7 @@ def cleanup_leftovers(folder: Path) -> int:
     removed = cleanup_staging(folder)
     with directory(folder) as fd:
         for name in os.listdir(fd):
-            if not name.startswith(".snapshot-"):
+            if not re.fullmatch(r"\.snapshot-[a-z0-9_]{8}", name):
                 continue
             try:
                 info = os.stat(name, dir_fd=fd, follow_symlinks=False)
@@ -240,7 +244,7 @@ def staged(path: Path):
                 pass
 
 
-def publish(out, path: Path) -> None:
+def publish(out, path: Path, *, replace: bool = True) -> None:
     out.flush()
     sync_fd(out.fileno())
     out.close()
@@ -249,5 +253,14 @@ def publish(out, path: Path) -> None:
         if pinned_fd is not None and not os.path.samestat(os.fstat(pinned_fd), os.fstat(live_fd)):
             raise Problem("Destination directory changed before publication")
         basename = getattr(out, "_basename", Path(out.name).name)
-        os.replace(basename, path.name, src_dir_fd=live_fd, dst_dir_fd=live_fd)
+        if replace:
+            os.replace(basename, path.name, src_dir_fd=live_fd, dst_dir_fd=live_fd)
+        else:
+            # Atomically claim a new backup name, even with concurrent writers.
+            try:
+                os.link(basename, path.name, src_dir_fd=live_fd, dst_dir_fd=live_fd,
+                        follow_symlinks=False)
+            except FileExistsError as exc:
+                raise Problem("Backup destination already exists. Choose a new file") from exc
+            os.unlink(basename, dir_fd=live_fd)
         sync_fd(live_fd)

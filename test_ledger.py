@@ -145,17 +145,27 @@ class Source(Sandbox):
         with self.assertRaisesRegex(r.Problem, "journal"):
             list(r.discover(self.source))
 
+    def test_growing_snapshot_is_bounded(self):
+        dest = self.state / "copy"
+        with r.directory(self.source) as fd:
+            info = r.stamp(fd, r.STORE)
+            with self.path.open("ab") as stream:
+                stream.write(b"extra" * 1000)
+            self.assertFalse(r._copy_entry(fd, r.STORE, info, dest))
+        self.assertEqual(dest.stat().st_size, info[2])
+
     def test_dynamic_copy(self):
-        copy = r.shutil.copyfileobj
+        copy = r._copy_entry
         calls = []
 
         def touch(*args):
-            copy(*args)
+            result = copy(*args)
             if not calls:
                 os.utime(self.path, (0, 0))
             calls.append(True)
+            return result
 
-        with patch.object(r.shutil, "copyfileobj", touch):
+        with patch.object(r, "_copy_entry", touch):
             self.assertEqual(len(list(r.discover(self.source))), 1)
         self.assertEqual(len(calls), 2)
         self.assertEqual(list(self.state.iterdir()), [])
@@ -452,6 +462,11 @@ class Archive(Sandbox):
         self.assertEqual(report["total_duration_seconds"], 120.0)
         self.assertEqual(report["average_duration_seconds"], 60.0)
         self.assertNotIn("SecretOne", json.dumps(report))
+
+    def test_schema_rejects_lookalike_internal_table(self):
+        self.db.execute("CREATE TABLE sqliteXextra(value)")
+        with self.assertRaisesRegex(r.Problem, "Unexpected archive layout"):
+            r.schema(self.db)
 
     def test_schema_allows_sqlite_stat_tables_after_optimize(self):
         _, start, body = r.decode(blob())

@@ -1,5 +1,5 @@
 """Print a LaunchAgent to stdout. No installation or account changes."""
-import plistlib, stat, sys
+import plistlib, sys
 from pathlib import Path
 from typing import Any
 
@@ -22,13 +22,12 @@ def config(parent: str | None = None, *, args=None) -> dict[str, Any]:
             or any(ord(c) < 32 or ord(c) == 127 for c in exe)):
         raise Problem("Unsupported Python executable path")
     pkg_dir = Path(__file__).resolve().parent
-    checkout_shim = pkg_dir.parent / "recaps.py"
-    if checkout_shim.is_file() and stat.S_ISREG(checkout_shim.stat().st_mode):
-        command = [exe, "-IB", str(checkout_shim)]
+    collector = pkg_dir / "recaps.py"
+    if not collector.is_file():
+        raise Problem("Collector script missing from package")
+    if (pkg_dir.parent / "pyproject.toml").is_file():
+        command = [exe, "-IB", str(collector)]
     else:
-        collector = pkg_dir / "recaps.py"
-        if not collector.is_file() or not stat.S_ISREG(collector.stat().st_mode):
-            raise Problem("Collector script missing from package")
         command = [exe, "-IB", "-m", "recap_ledger"]
     defaults = (("source", None), ("state", recaps.STATE), ("output", None), ("parent", None),
                 ("zone", None), ("stale_hours", recaps.DEFAULT_STALE_HOURS),

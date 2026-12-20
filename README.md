@@ -1,14 +1,31 @@
 # Recap Ledger
 
-Keep a local, searchable archive of Siri Recaps on macOS. Collection stays on the Mac by default. Choose any combination of Markdown, JSONL, JSON, CSV, standalone HTML, iCalendar, plain text, Emacs Org-mode and private monthly Notion pages.
+**Keep Siri Recaps searchable after they disappear from your Mac’s source store.** Recap Ledger saves summaries and key points in SQLite. Search from Terminal, browse an offline HTML file, or send monthly pages to a private Notion workspace.
 
-Use Python 3.11+ with SQLite 3.37+ and system time zones. There are no third-party packages. Keep the entire checkout together on a trusted private disk. Run commands from that checkout.
+**macOS · Python 3.11+ · SQLite 3.37+ · MIT · Beta**
 
-## Install from source
+[Quick start](#quick-start) · [Try a sample](#try-a-sample) · [Search](#search) · [Exports](#exports) · [Notion](#notion) · [Schedule](#schedule-collection) · [Recovery](#backup-and-recovery) · [Troubleshooting](#troubleshooting)
 
-Collection requires a Mac with Siri Recaps already present in the local AgentSessionKit store. This tool cannot enable recording, recover expired items that were never collected or guarantee compatibility with future macOS versions. It archives summaries and key points, without audio.
+> [!IMPORTANT]
+> Collection runs locally. Only `--parent` enables Notion access. Every export covers the **entire archive**, even if your last search returned one match. The archive and exports are unencrypted. Use a private disk and check cloud sync, backups and sharing before you start.
 
-Extract a trusted source archive or clone the repository, then open its root directory in Terminal. The scripts run directly. For installed commands, build from the same checkout in a virtual environment.
+## Quick start
+
+You need a Mac where Siri Recaps have already synced, a Python build with SQLite and system time zone data. There are no third-party runtime dependencies. Apple’s local store is undocumented and can change. Recap Ledger cannot enable recording, retrieve audio or recover recaps that expired before collection.
+
+### 1. Check your installation
+
+From a trusted source checkout, run the scripts directly. If you already have the source, skip the first two lines.
+
+```sh
+git clone https://github.com/crmitchelmore/recap-ledger.git
+cd recap-ledger
+python3 -IB recaps.py --version
+python3 -IB recaps.py --help
+```
+
+<details>
+<summary>Install the command-line tools in a virtual environment</summary>
 
 ```sh
 python3 -m venv .venv
@@ -17,67 +34,82 @@ python3 -m venv .venv
 .venv/bin/recap-ledger-schedule --help
 ```
 
-Installation can download build tools. The examples below use the checkout scripts. You can substitute `.venv/bin/recap-ledger` for `python3 -IB recaps.py` and `.venv/bin/recap-ledger-schedule` for `python3 -IB schedule.py`.
+Installation may download build tools. In the examples, substitute `.venv/bin/recap-ledger` for `python3 -IB recaps.py` and `.venv/bin/recap-ledger-schedule` for `python3 -IB schedule.py`. Reinstall after updating the source. Keep the environment in place while a scheduled job uses it.
 
-## Test offline
+</details>
+
+### 2. Check access
 
 ```sh
-python3 -B -W error -m unittest -v
-python3 -IB recaps.py --version
-python3 -IB recaps.py --help
-python3 -IB schedule.py --help
+python3 -IB recaps.py --doctor
 ```
 
-The tests use disposable synthetic stores, saved plans and offline fakes. They never need Siri access, an installed job, a network connection or a credential.
+A new installation can report `State directory does not exist yet` and exit 1. Collection creates it. A successful directory check alone cannot guarantee a compatible store.
 
-**Upgrading from earlier archives** — Stop any existing job, close other writers and back up the whole private state directory first. The next collection or explicit archive export upgrades SQLite v0 or v1 archives to version 2 in one transaction, preserving `Europe/London` as the stored archive timezone. Existing capture ranks, page IDs, verified hashes and pending plans survive. A malformed legacy capture rolls back the upgrade. Unknown versions and unexpected layouts stop the run. Search can still read version 0 and version 1. To roll back, restore the matching code and full backup together.
+If macOS blocks access, review **System Settings → Privacy & Security → Full Disk Access** for the application running the command, then restart that application. This permission is broad. Only grant it to trusted software. To explore without accessing Siri, [try a sample](#try-a-sample).
 
-## Collect, check and search
+### 3. Collect and verify
 
-Start with `python3 -IB recaps.py --doctor` to check access. If macOS blocks access, review **System Settings → Privacy & Security → Full Disk Access** for the app running the command. Relaunch it after any change. Scheduled runs may require separate approval for the executable identified by the schedule generator. Full Disk Access grants broad access to sensitive files. Only authorise trusted software on a Mac you control.
-
-The first command below reads real local data. Run it only on a Mac authorised to access the source.
+These commands read your local Siri store and create a private archive. The default archive zone is `Europe/London`. For another zone, add a flag such as `--zone America/New_York` to the first collection.
 
 ```sh
 python3 -IB recaps.py
 python3 -IB recaps.py --check
 python3 -IB recaps.py --stats
-python3 -IB recaps.py --doctor
-python3 -IB recaps.py --search 'example' --month 2026-06 --field title --limit 20
-python3 -IB recaps.py --show "$CAPTURE_UUID"
-python3 -IB recaps.py --backup "$HOME/Private/recaps-backup.sqlite3"
-python3 -IB recaps.py --compact
 ```
 
-- The default state directory is `~/Library/Application Support/RecapLedger`. Pass `--state "$HOME/Private/Recaps"` consistently to use another location.
-- New archives default to `Europe/London`; pass `--zone IANA_ZONE` when initializing a new archive or `--rezone IANA_ZONE` to migrate an existing archive's timezone and recompute monthly buckets.
-- Discovery checks physical immediate directories under `~/Library/Daemon Containers` for `Data/AgentSessionKit/AgentSessionStore.sqlite`, skipping unrelated unreadable or non-directory containers. To select a specific store, pass `--source "/physical/path/to/AgentSessionKit"`. The tool never starts Siri or changes permissions.
-- Each run copies the database and WAL into private `0600` temporary storage (capped at 2 GiB by default), verifies the SQLite header and required columns, and opens only the copy. A changing snapshot gets one immediate retry. An active rollback journal, missing store or incompatible source schema stops collection.
-- Full scans include backfills and late arrivals. The archive keeps one successful capture per UUID. Session modification time, artifact version and artifact row number rank revisions in that order. Exact ties preserve the accepted row. Expiry at the source never deletes history.
-- `--check` verifies SQLite integrity, required index definitions, capture fields, month assignments and stored export metadata. `--stats` prints non-sensitive aggregate counts, stored timezone and durations. `--doctor` checks runtime versions, timezone transitions, TLS CA availability, Full Disk Access on `~/Library/Daemon Containers`, state permissions and archive health without creating or modifying files.
-- `--search` prints private JSON lines (escaping Unicode line separators), newest first (or oldest first with `--oldest-first`). Matching is NFC-normalized and case-insensitive across actual capture fields (`--field all|title|summary|points`), never JSON key names. Filter with `--month YYYY-MM` or `--since`/`--until` dates (`YYYY-MM-DD`) in the archive's timezone. `--show UUID` prints one capture. Read-only commands use shared locks and leave `status.json` intact.
-- `--backup FILE` writes an integrity-checked online SQLite backup (`0600`) via atomic staging outside `--state` and `--source` without overwriting existing files or using reserved `.recaps-`/`.snapshot-` prefixes. `--compact` verifies integrity, sweeps orphaned `.snapshot-*`/`.recaps-*` leftovers and runs `VACUUM` + `PRAGMA optimize`.
-- Pass `--lock-wait SECONDS` (0–60, default 0) to wait briefly if another run holds the state lock. `SIGTERM` unwinds open SQLite transactions cleanly (exit 143).
+Look for `"integrity": "ok"` and check the capture count. A collection with `"stale": true` exits 2. That can simply mean there have been no recent recaps. See [run status](#run-status).
 
-## Export private files
+## Try a sample
 
-**Each selected file contains the entire latest archive.** Use a dedicated directory on a private disk. Consider sharing, indexing, vault plugins and cloud backup settings before choosing another location. Files default to the `exports` subdirectory of the state directory.
+Run this offline example from the repository root. It creates a disposable store with one invented recap, checks the archive and previews a Markdown export. All files disappear when the example finishes.
 
 ```sh
-# Use only the existing archive, without reading Siri.
-python3 -IB recaps.py --export-only --export jsonl --export json --export csv
-python3 -IB recaps.py --export-only --export html --export ics --export text --export org
+python3 -B - <<'PYTHON'
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from test_ledger import store
 
-# Preview which destinations would change without writing files or Notion blocks.
-python3 -IB recaps.py --export-only --dry-run --export markdown --export json
-
-# Write a generated note in a dedicated private folder inside an existing vault.
-python3 -IB recaps.py --export-only --export markdown \
-  --output "$HOME/PrivateVault/Generated Recaps"
-
-# Collect and update two files together.
-python3 -IB recaps.py --export markdown --export html
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp).resolve()
+    store(root / "source")
+    cli = [sys.executable, "-IB", "recaps.py", "--state", root / "state"]
+    result = subprocess.run([*cli, "--source", root / "source"])
+    if result.returncode not in (0, 2):  # The fixed sample date can be stale.
+        result.check_returncode()
+    subprocess.run([*cli, "--check"], check=True)
+    subprocess.run([*cli, "--search", "example"], check=True)
+    subprocess.run([*cli, "--export-only", "--dry-run", "--export", "markdown"], check=True)
+PYTHON
 ```
+
+The search returns one record titled `Example`. Its UTC start is June 30 at 23:15. London is on summer time, so it appears under July 1 at 00:15. The preview reports `"changed": true` without writing a note.
+
+## Search
+
+Search prints private JSON Lines, newest first. Search terms can appear in shell history and process listings. Avoid redirecting results to shared logs.
+
+```sh
+python3 -IB recaps.py --search 'garden' --field title --limit 5
+python3 -IB recaps.py --search 'garden' --month 2026-07 --oldest-first
+python3 -IB recaps.py --search '' --since 2026-07-01 --until 2026-07-08
+python3 -IB recaps.py --show "$CAPTURE_UUID"
+```
+
+Use an `id` from search as `CAPTURE_UUID`. Matching ignores case and normalises Unicode. Choose `all`, `title`, `summary` or `points`. Dates use the archive zone. The start is inclusive and the end is exclusive, so the third command lists the first seven days of July.
+
+## Exports
+
+Preview changes, then write a browsable archive and a machine-readable copy. Both commands use the existing archive without reading Siri.
+
+```sh
+python3 -IB recaps.py --export-only --dry-run --export html --export jsonl
+python3 -IB recaps.py --export-only --export html --export jsonl
+```
+
+Files land in `~/Library/Application Support/RecapLedger/exports` by default. Omit `--export-only` to collect before writing. Repeat `--export` to combine formats.
 
 | Flag value | Generated file | What to expect |
 | --- | --- | --- |
@@ -88,47 +120,75 @@ python3 -IB recaps.py --export markdown --export html
 | `html` | `Recaps.html` | One self-contained, script-free document with expandable recaps, duration badges, print CSS, literal text and no links or remote resources. Open locally in a browser. |
 | `ics` | `Recaps.ics` | Private, transparent events with stable UIDs, revision sequences, `LAST-MODIFIED` and UTC starts. Positive durations round up to whole seconds. Zero duration omits the duration property. Calendar apps may duplicate manual imports. Use a dedicated calendar and check its sharing. |
 | `text` | `Recaps.txt` | Clean chronological plain-text digest grouped by archive-local day with formatted durations and indented bullet lists. |
-| `org` | `Recaps.org` | Emacs Org-mode outline with `:PROPERTIES:` drawers and leading `*`/`#+`/`:` neutralization so captured text cannot inject Org structure. |
+| `org` | `Recaps.org` | Emacs Org-mode outline with `:PROPERTIES:` drawers and leading `*`/`#+`/`:` neutralization to reduce accidental Org markup. |
 
-Use one writer per destination. The tool creates missing directories privately. Existing state and output directories must be owned by you and mode 0700. Use physical paths without symlinks or `..`. Keep state and generated files outside the source. A local file can be refreshed only when absent or matching a saved checksum. Edits and unrelated files are protected. Preserve edited copies elsewhere and select an empty destination to start afresh.
-
-Each adapter renders to a private adjacent file. The tool records the proposed digest before atomic replacement, so an interruption on either side of the rename can be reconciled on rerun. Identical output keeps its modification time. Changes of month and corrections replace old content. Each destination succeeds or fails separately. Check every result and rerun the same command after fixing a failure. Disabling an adapter leaves earlier copies in place.
-
-## Optional Notion
-
-**Passing `--parent` sends all archived titles, summaries, key points and archive-local dates and times to Notion.** Use a fresh private parent page with inherited sharing checked. Give a connection read, insert and update content access to that page. Reserve its generated pages for this single writer. Manual notes, formatting and comments may be lost when replacing blocks.
-
-Store the secret in macOS Keychain as a generic password with service name `RecapLedger`. Keychain Access avoids shell history. A nonempty `NOTION_TOKEN` environment variable takes precedence. Never put the secret in command arguments, a plist, this checkout or an export. Use only the parent page UUID for `PARENT_PAGE_ID`.
+For Obsidian, choose a dedicated private folder inside a vault. Check vault sync and plugin access first.
 
 ```sh
-# Preview first. This authenticates and reads Notion without publishing.
-python3 -IB recaps.py --export-only --dry-run --parent "$PARENT_PAGE_ID"
-# Both commands below publish changes.
+python3 -IB recaps.py --export-only --export markdown \
+  --output "$HOME/PrivateVault/Generated Recaps"
+```
+
+Use one writer per folder. Recap Ledger checks saved hashes before replacing files and leaves unchanged files alone. If you edit a generated file, preserve your version and select an empty destination. Disabling an export leaves existing copies in place. The CSV header `start_london` is retained for compatibility and carries the configured archive-local time. Read its UTC offset or the `zone` column.
+
+## Notion
+
+> [!WARNING]
+> Publishing sends archived titles, summaries, key points and local dates and times to Notion. Inherited permissions apply. Keep personal notes and comments off generated pages because a refresh can replace their blocks.
+
+1. Create a private parent page and check who can access it. Give the connection read, insert and update access to this page.
+2. In Keychain Access, save the integration token as a generic password with service `RecapLedger`. A nonempty `NOTION_TOKEN` environment variable takes precedence. Keep secrets out of command arguments, plists and the checkout.
+3. Set `PARENT_PAGE_ID` to the parent page UUID. Preview with the command below. It authenticates and reads Notion without publishing changes.
+
+```sh
+python3 -IB recaps.py --export-only --parent "$PARENT_PAGE_ID" --verify --dry-run
+```
+
+**To publish**, remove `--dry-run`. The `--verify` flag checks unchanged pages too and still permits writes.
+
+```sh
 python3 -IB recaps.py --export-only --parent "$PARENT_PAGE_ID" --verify
-python3 -IB recaps.py --parent "$PARENT_PAGE_ID" --export jsonl
 ```
 
-`--verify` also reads unchanged pages and stops on detected drift. **It still publishes changes.** Without it, unchanged months skip content reads. The pinned Notion API version is `2026-03-11`. Child pages named `Siri Recaps · YYYY-MM` contain ascending day headings and time/title toggles in the archive timezone. A move can leave the old page empty. A matching empty page or an exact partial prefix may be adopted.
+Each `Siri Recaps · YYYY-MM` page has day headings and time-stamped toggles. Large recaps can span several toggles. A matching empty page or exact partial prefix may be adopted. Moving a capture can leave an empty month.
 
-The client checks block and request limits and page identities before remote writes. It saves a pending month, appends replacement blocks, verifies their text and structure, then retires the superseded suffix backwards. Temporary duplicates can be visible. A retry finishes interrupted plans before newer revisions. Reads have bounded retries. A write timeout requires a rerun so the client can inspect what happened. Never blindly clear the ledger. Check duplicate, renamed or edited pages before retrying. Long recaps can span multiple toggles. Content that still exceeds request limits pauses Notion sync. Other selected destinations still run.
+If a request times out, rerun the same command. Recap Ledger records the pending plan locally, verifies new blocks and retires old blocks in reverse order. Temporary duplicates can appear. If sync reports drift, inspect edits, renamed pages and duplicates before retrying. Keep the archive and pending plan intact. The client requests Notion API version `2026-03-11`.
 
-## Privacy and diagnostics
+## How collection works
 
-```sh
-cat "$HOME/Library/Application Support/RecapLedger/status.json"
-```
-
-A nonblocking state lock covers collection, exports and publication of the status report. The report includes UTC check time, duration, source counts, newest successful source capture, archive months and selected destination outcomes. Search, integrity checks and export-only runs leave collection status intact. A stale report may indicate a launch, access or lock failure.
-
-| Exit | Meaning |
+| Location | Purpose |
 | --- | --- |
-| 0 | Requested operations completed. |
-| 1 | Failure. Inspect the redacted report or stderr. A successful independent destination may already be up to date. |
-| 2 | Collection saw no successful source captures or the newest was older than 48 hours. Adjust with `--stale-hours 72`. Argument errors also return 2 and print usage guidance. |
+| `~/Library/Daemon Containers` | Discovery checks immediate containers for `Data/AgentSessionKit/AgentSessionStore.sqlite`. Use `--source` with a physical AgentSessionKit directory to choose one. |
+| `~/Library/Application Support/RecapLedger` | Default state directory. Pass the same `--state` on every command if you change it. |
+| `archive.sqlite3` | Captures, archive zone, export receipts and pending sync plans. |
+| `status.json` | Last collection outcome, including counts, timestamps and selected destination results. |
+| `lock` | Coordinates local readers and writers. Use `--lock-wait 10` for short overlaps. |
 
-Staleness can mean ordinary inactivity. Archived data can still export while stale. Empty blobs remain pending. Unsupported payloads, including blobs over 8 MiB, pause all exports until a clean collection. Valid rows from that scan are kept. A scan that fails part way through rolls back its capture changes.
+Collection copies the source database and write-ahead log into a private temporary directory and opens only the copy. It retries once if the source changes. An active rollback journal, incompatible schema or snapshot above 2 GiB stops collection.
 
-The archive, pending plans, status, temporary copies and exports are sensitive. There is no application-level encryption. Use disk encryption and private backups. A hard kill may leave `.snapshot-*` or `.recaps-*` files. Check for an active writer before removing leftovers. Trust the owning account, checkout and parent directories. Mode checks cannot detect every ACL, sync service or simultaneous edit. Git ignores everything except explicitly listed source, tests and documentation.
+A full scan catches late arrivals. For each UUID, session modification time, artifact version and row number determine the winning revision, in that order. Exact ties keep the accepted record. Source expiry leaves archived records intact. The archive keeps the winning revision, so use backups if you need older versions.
+
+Use physical paths without symlinks or `..`. State and output directories must belong to you and have mode `0700`. New private files use `0600`. Keep the source, state and checkout separate. Permissions cannot prevent access by other software running under your account.
+
+## Optional capture provenance
+
+The Python module can store a separate metadata JSON file after collection. This example uses the default state and **reads the Siri store again**. Run it after a successful collection and JSONL export.
+
+```python
+import json
+from pathlib import Path
+from recap_ledger import provenance
+
+state = Path.home() / "Library/Application Support/RecapLedger"
+metadata = provenance.refresh(state / "metadata.json", host="local", state=state)
+with (state / "exports/Recaps.jsonl").open(encoding="utf-8") as rows:
+    for line in rows:
+        print(provenance.pretty(json.loads(line), metadata))
+```
+
+For custom collection paths, pass the same `state` and `folder` as `Path` objects. The host label identifies the observing Mac. It cannot establish the recording device. Each host retains the highest-ranked observation by modification time and version.
+
+The sidecar may include location, media context, merge information, topic tags and internal identifiers. The formatter uses London time and omits raw context and IDs. **Tags can still contain private names.** The built-in Notion exporter does not upload this sidecar. Back it up separately.
 
 ## Schedule collection
 
@@ -140,7 +200,7 @@ python3 -IB schedule.py --interval-minutes 15 --stale-hours 72 \
   --export markdown --export jsonl | plutil -lint -
 ```
 
-The default interval is 30 minutes. Valid intervals range from 1 to 1440 minutes. Collection flags including `--source`, `--state`, `--output`, `--export`, `--parent`, `--verify` and `--lock-wait` work on the generator, along with `--label` and `--no-run-at-load`. Generated jobs set `Umask` `0077`, `LowPriorityIO`, `Nice` `10` and `ExitTimeOut` `30`. It stores absolute paths and the page UUID if requested. Test the exact settings manually first.
+The default interval is 30 minutes. Valid intervals range from 1 to 1440 minutes. Collection flags including `--source`, `--state`, `--output`, `--export`, `--parent`, `--verify` and `--lock-wait` work on the generator, along with `--label` and `--no-run-at-load`. Generated jobs set `Umask` `0077`, `LowPriorityIO`, `Nice` `10` and `ExitTimeOut` `30`. The plist stores absolute paths and the page UUID if requested. Test the exact settings manually first.
 
 The following commands install and start **local collection** for the logged-in user. For a new job, use a private, stable checkout and avoid overwriting an existing plist.
 
@@ -159,6 +219,37 @@ Check status after launch and the next interval. Sleep and logout can defer runs
 launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/local.recapledger.plist"
 ```
 
+## Run status
+
+```sh
+cat "$HOME/Library/Application Support/RecapLedger/status.json"
+```
+
+Only collection refreshes this file. Check its timestamp after a scheduled run. Lock or launch failures can leave an older report in place. Search and export-only runs leave it unchanged.
+
+| Exit | Meaning | What to do |
+| --- | --- | --- |
+| 0 | Requested work completed | Check destination counts if exporting. |
+| 1 | A check or operation failed | Read the error and each export result. Independent destinations may have succeeded. |
+| 2 | Stale collection or invalid arguments | Look for `stale` in JSON or usage text on stderr. |
+| 143 | Collector received SIGTERM | Check the next run before assuming the archive is current. |
+
+The default freshness window is 48 hours. Use `--stale-hours 72` to change it. Empty blobs remain pending. Unsupported payloads, including blobs above 8 MiB, pause exports until a clean collection. Valid rows survive that scan. An interrupted collection transaction rolls back.
+
+## Backup and recovery
+
+Before upgrades or a time zone change, stop scheduled writers and keep a private copy of the full state directory. For a standalone SQLite backup, use a new filename outside state and source on a filesystem supporting hard links.
+
+```sh
+python3 -IB recaps.py --backup "$HOME/Private/RecapBackups/archive-$(date +%Y%m%d-%H%M%S).sqlite3"
+```
+
+The command checks SQLite integrity before publishing. It excludes the provenance sidecar, generated files and scheduler configuration. To test recovery, copy the backup as `archive.sqlite3` into a new private directory and run `python3 -IB recaps.py --state "$RESTORE_DIR" --check` against it. Keep writers stopped during a real restore. Review remote changes before resuming Notion sync from an older backup.
+
+- **Upgrade** — Collection or a writable export upgrades legacy v0 and v1 archives to v2 with `Europe/London` preserved. Restore the matching code and full state together to roll back.
+- **Change zones** — Run `python3 -IB recaps.py --rezone America/New_York` to recompute month assignments. Update any scheduled `--zone` argument and preview exports again.
+- **Compact** — Run `python3 -IB recaps.py --compact` with free space for SQLite to rebuild the archive. It also checks integrity and removes recognised leftover staging files.
+
 ## Troubleshooting
 
 | Symptom | Next step |
@@ -168,30 +259,19 @@ launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/local.recapledger.p
 | Lock held | Check for overlapping jobs. Wait for the writer or retry with `--lock-wait 10`. Leave its lock file in place. |
 | Export conflict | Save manual edits separately. Use a new private output directory or inspect the affected Notion page before retrying. |
 
-## Add an adapter
+## Development
 
-A file renderer consumes ordered `Record` objects and yields text fragments. Register a validated flag and extension via `destinations.register_format(name, suffix, render)` (or add directly to `destinations.FORMATS`). The shared `FileExport` adapter implements the `destinations.Adapter` protocol and handles UTF-8 encoding, permissions, checksums, `--dry-run` previews and publication. A minimal renderer for a private ID list would be
-
-```python
-from destinations import register_format
-
-def ids(items):
-    for item in items:
-        yield item.id + "\n"
-
-register_format("ids", "ids.txt", ids)
+```sh
+python3 -B -W error -m unittest -v
+python3 -IB schedule.py | plutil -lint -  # macOS
 ```
 
-For a service, implement the `destinations.Adapter` protocol (`__call__(self, db, *, dry_run=False) -> dict`, as `notion.NotionExport` does) and yield a name and adapter from `recaps.adapters` only when explicitly selected. Never return raw server errors or private fields. Use an offline fake to exercise failures before and after every write.
+Tests use synthetic stores and offline fakes. [CI](.github/workflows/ci.yml) covers Python 3.11–3.14 on macOS and Ubuntu, builds a wheel and checks both installed commands. Linux tests cover portable logic. Collection requires macOS.
 
-## Provenance, security and licence
+See [Contributing](CONTRIBUTING.md) for development and export adapters, [design notes](IMPROVEMENTS.md) for regression coverage and [Security](SECURITY.md) for private reporting. Use synthetic examples in bug reports. Never attach a real archive, plist, metadata sidecar or export.
 
-Released under the [MIT License](LICENSE). See [SECURITY.md](SECURITY.md) for the privacy model and vulnerability reporting, [CONTRIBUTING.md](CONTRIBUTING.md) for offline development guidelines, and [IMPROVEMENTS.md](IMPROVEMENTS.md) for design and regression notes. Independent implementation informed by the store layout and capture format used by [siri-recap-collector](https://github.com/wthrwthr/siri-recap-collector); no upstream files or runtime dependencies are included. Apple's private schema may change.
+## Licence and attribution
 
-## Optional capture provenance
+[MIT](LICENSE) · Copyright © 2026 Recap Ledger Contributors.
 
-This module is separate from built-in Notion sync. It makes no network requests. For a local integration, pass a `pathlib.Path` and call `recap_ledger.provenance.refresh(path, host="local")` after collection with a dedicated metadata JSON path in a private directory (0700). Use the same state and source folder as collection when overriding the defaults. The call reads a new snapshot and keeps the highest-ranked revision by modification time and version per capture and collecting Mac, even after a capture expires. The host label identifies the observing computer. It does not establish which device recorded the recap.
-
-The sidecar contains sensitive metadata, including any inferred location, media context, source interval, merge information, topic tags and internal identifiers supplied by Siri. Store and back it up privately alongside the ledger. The SQLite-only backup does not include it. Observation time records the metadata scan, which can be later than capture or sync.
-
-Use `provenance.pretty(row, metadata)` with a JSONL export row to produce London capture times, duration, capture mode, record creation time and topic tags. The formatter excludes raw context and identifiers. Siri's creation timestamp may fall inside a capture interval. Tags may contain private names or subjects. Share only with the intended audience. This is an opt-in adapter for existing integrations and does not change the built-in export formats.
+The store layout and capture format used by [siri-recap-collector](https://github.com/wthrwthr/siri-recap-collector) informed this independent implementation. No upstream files are bundled. Recap Ledger is an independent project unaffiliated with Apple or Notion.

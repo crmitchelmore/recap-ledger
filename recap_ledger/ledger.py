@@ -330,7 +330,7 @@ def schema(db, writable: bool = False) -> int | None:
                        else EXPECTED_COLUMNS_V1 if version == 1 else EXPECTED_COLUMNS_V0)
     # Ignore SQLite internal tables such as sqlite_stat1/sqlite_stat4 created by PRAGMA optimize.
     layout = set(db.execute(
-        "SELECT name,type FROM sqlite_schema WHERE type!='index' AND name NOT LIKE 'sqlite_%'"))
+        "SELECT name,type FROM sqlite_schema WHERE type!='index' AND name NOT GLOB 'sqlite_*'"))
     if not layout and not version and writable:
         return None
     if layout != {(name, "table") for name in expected_tables}:

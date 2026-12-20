@@ -80,7 +80,8 @@ class Transport(Sandbox):
 
     def test_pagination(self):
         with patch.object(self.client, "request", side_effect=[
-            dict(results=[dict(id="1")], has_more=True, next_cursor="a&b"),
+            dict(results=[dict(id="1", parent=dict(type="page_id", page_id="page"))],
+                 has_more=True, next_cursor="a&b"),
             dict(results=[dict(id="2")], has_more=False),
         ]) as request:
             self.assertEqual([o["id"] for o in self.client.children("page")], ["1", "2"])
@@ -89,6 +90,9 @@ class Transport(Sandbox):
     def test_malformed_page(self):
         for data in [dict(results=[], has_more=True, next_cursor=None),
                      dict(results=[], has_more=True, next_cursor="cycle"),
+                     dict(results=[], has_more=False, next_cursor="unexpected"),
+                     dict(results=[dict(id="1", parent=dict(type="block_id", block_id="other"))],
+                          has_more=False),
                      dict(results=[dict(id="1"), dict(id="1")], has_more=False),
                      dict(results=[dict(id="../wrong")], has_more=False),
                      dict(results=[], has_more=1)]:
@@ -152,6 +156,7 @@ class Transport(Sandbox):
     def test_read_malformed_shapes(self):
         for bad in (
             "not-a-dict",
+            {"type": [], "has_children": False},
             {"type": "paragraph", "has_children": False, "paragraph": "bad"},
             {"type": "paragraph", "has_children": False, "paragraph": {"rich_text": "bad"}},
             {"type": "paragraph", "has_children": False, "paragraph": {"rich_text": [123]}},
@@ -448,7 +453,7 @@ class Sync(Sandbox):
     def test_corrupt_pending_plan_in_sync(self):
         self.load(blob())
         self.sync()
-        for bad_pending in ("[42]", "{not-json", '["bad"]'):
+        for bad_pending in ("[42]", "{not-json", '["bad"]', '[[{}, "bad", []]]'):
             self.db.execute("UPDATE exports SET pending=?", (bad_pending,))
             with self.assertRaises(r.Problem):
                 self.sync()
@@ -470,6 +475,52 @@ class Sync(Sandbox):
         self.assertEqual(report["exports"]["notion"]["changed"], 1)
         self.assertEqual(self.api.writes, 0)
         self.assertEqual(self.api.blocks, {})
+
+    def test_preview_detects_drift_on_changed_tracked_page(self):
+        self.load(blob())
+        self.sync()
+        self.load(blob(title="New revision"), version=2)
+        self.api.insert("1", r.block(["paragraph", "Manual note", []]))
+        before = self.api.writes, self.db.total_changes
+        for verify in (False, True):
+            with self.assertRaisesRegex(r.Problem, "Remote content differs"):
+                n.sync(self.db, self.api, "root", verify, dry_run=True)
+        self.assertEqual((self.api.writes, self.db.total_changes), before)
+
+    def test_preview_checks_pending_append_and_partial_deletion_without_writes(self):
+        self.load(blob(1), blob(2))
+        self.sync()
+        self.load(blob(1, title="New revision"), version=2)
+        for verb in ("PATCH", "DELETE"):
+            self.api.fail = verb
+            with self.assertRaises(TimeoutError):
+                self.sync()
+            before = self.api.writes, self.db.total_changes
+            report = n.sync(self.db, self.api, "root", dry_run=True)
+            self.assertEqual(report["resumed"], 1)
+            self.api.insert("1", r.block(["paragraph", "Manual note", []]))
+            with self.assertRaisesRegex(r.Problem, "Remote content differs"):
+                n.sync(self.db, self.api, "root", dry_run=True)
+            self.assertEqual((self.api.writes, self.db.total_changes), before)
+            self.api.blocks["1"].pop()
+        self.sync()
+        self.assertEqual(self.api.inspect("1")[1], n.fingerprints(n.plan_for(self.db, "2026-07")))
+
+    def test_create_rejects_unrelated_existing_or_inconsistent_pages(self):
+        self.load(blob())
+        sibling = self.api.insert("root", dict(type="child_page", child_page=dict(title="Other page")))
+        request = self.api.request
+
+        def bad_page(verb, endpoint, body=None):
+            return response if verb == "POST" else request(verb, endpoint, body)
+
+        for response in (sibling, dict(id="new", in_trash=True), dict(id="new", object="block"),
+                         dict(id="new", parent=dict(type="page_id", page_id="other"))):
+            with patch.object(self.api, "request", side_effect=bad_page):
+                with self.assertRaisesRegex(r.Problem, "page identity"):
+                    self.sync()
+        self.assertEqual(self.api.writes, 0)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM exports").fetchone(), (0,))
 
     def test_keychain_decode_error_and_stdin(self):
         store(self.source)
@@ -499,6 +550,9 @@ class Sync(Sandbox):
                 self.sync()
 
     def test_grapheme_aware_chunks(self):
+        for limit in (0, -1, False, 1.5):
+            with self.assertRaises(ValueError):
+                n.chunks("text", limit)
         cases = [
             "a" * 949 + "e\u0301" + "b" * 10,
             "a" * 948 + "👩\u200d👩\u200d👧\u200d👦" + "b" * 10,
