@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from recap_ledger import provenance as p
-from test_recaps import capture
+from tests.test_recaps import capture
 
 
 class Provenance(unittest.TestCase):

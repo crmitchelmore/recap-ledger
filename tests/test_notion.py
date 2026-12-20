@@ -4,10 +4,10 @@ import os
 import subprocess
 from unittest.mock import MagicMock, patch
 
-import notion as n
-import recaps as r
-from test_ledger import LEGACY, NOW, Sandbox, blob, store
-from test_recaps import Fake
+from recap_ledger import notion as n
+from recap_ledger import recaps as r
+from tests.test_ledger import LEGACY, NOW, Sandbox, blob, store
+from tests.test_recaps import Fake
 
 
 class Transport(Sandbox):

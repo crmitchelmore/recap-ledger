@@ -1,13 +1,21 @@
 # Recap Ledger
 
-**Keep Siri Recaps searchable after they disappear from your Mac’s source store.** Recap Ledger saves summaries and key points in SQLite. Search from Terminal, browse an offline HTML file, or send monthly pages to a private Notion workspace.
+**Keep Siri Recaps searchable after they disappear from your Mac’s source store.** Recap Ledger saves summaries and key points in SQLite. Use the native Mac app or Terminal. Browse an offline HTML export or sync monthly pages to a private Notion workspace.
 
 **macOS · Python 3.11+ · SQLite 3.37+ · MIT · Beta**
 
 [Quick start](#quick-start) · [Try a sample](#try-a-sample) · [Search](#search) · [Exports](#exports) · [Notion](#notion) · [Schedule](#schedule-collection) · [Recovery](#backup-and-recovery) · [Troubleshooting](#troubleshooting)
 
 > [!IMPORTANT]
-> Collection runs locally. Only `--parent` enables Notion access. Every export covers the **entire archive**, even if your last search returned one match. The archive and exports are unencrypted. Use a private disk and check cloud sync, backups and sharing before you start.
+> Collection runs locally. Notion is opt-in through the app or the CLI’s `--parent` flag. Every export covers the **entire archive**, even if your last search returned one match. The archive and exports are unencrypted. Use a private disk and check cloud sync, backups and sharing before you start.
+
+## Mac app
+
+[Install and set up the app](docs/Mac.md) · [Code map](docs/Architecture.md) · [Changelog](CHANGELOG.md)
+
+![Recap Ledger on macOS, using fictional sample data](docs/library.png)
+
+Build with `./script/build_and_run.sh --demo` to try the library without reading your own recaps. Use **Source**, **Schedule** and **Destinations** to configure collection. The Mac app requires macOS 14+, the Swift toolchain and Python 3.11+. The CLI works independently.
 
 ## Quick start
 
@@ -268,7 +276,7 @@ python3 -IB schedule.py | plutil -lint -  # macOS
 
 Tests use synthetic stores and offline fakes. [CI](.github/workflows/ci.yml) covers Python 3.11–3.14 on macOS and Ubuntu, builds a wheel and checks both installed commands. Linux tests cover portable logic. Collection requires macOS.
 
-See [Contributing](CONTRIBUTING.md) for development and export adapters, [design notes](IMPROVEMENTS.md) for regression coverage and [Security](SECURITY.md) for private reporting. Use synthetic examples in bug reports. Never attach a real archive, plist, metadata sidecar or export.
+See [Contributing](CONTRIBUTING.md) for development and export adapters, [design notes](docs/IMPROVEMENTS.md) for regression coverage and [Security](SECURITY.md) for private reporting. Use synthetic examples in bug reports. Never attach a real archive, plist, metadata sidecar or export.
 
 ## Licence and attribution
 

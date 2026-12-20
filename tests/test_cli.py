@@ -6,8 +6,8 @@ import stat
 import sys
 from unittest.mock import patch
 
-import recaps as r
-from test_ledger import Sandbox, store
+from recap_ledger import recaps as r
+from tests.test_ledger import Sandbox, store
 
 
 class Command(Sandbox):
@@ -196,7 +196,7 @@ class Command(Sandbox):
         self.assertEqual(list(self.state.iterdir()), [])
 
     def test_search_cli_options_and_show(self):
-        from test_ledger import blob
+        from tests.test_ledger import blob
 
         src2 = self.root / "source2"
         store(src2, blob(1, title="Alpha\u2028One", summary="Budget", date="2026-07-01T10:00:00Z"))
@@ -428,7 +428,7 @@ class Command(Sandbox):
         import re
         import tomllib
 
-        repo = r.Path(__file__).resolve().parent
+        repo = r.Path(__file__).resolve().parents[1]
         pyproject = tomllib.loads((repo / "pyproject.toml").read_text())
         self.assertEqual(pyproject["project"]["version"], r.VERSION)
         self.assertEqual(pyproject["project"]["dependencies"], [])
@@ -443,9 +443,9 @@ class Command(Sandbox):
                      "recap_ledger/private_io.py", "recap_ledger/ledger.py", "recap_ledger/provenance.py",
                      "recap_ledger/destinations.py", "recap_ledger/notion.py",
                      "recap_ledger/recaps.py", "recap_ledger/schedule.py",
-                     "private_io.py", "ledger.py", "destinations.py", "notion.py", "recaps.py",
+                     "recaps.py",
                      "schedule.py", "README.md", "SECURITY.md", "CONTRIBUTING.md",
-                     "IMPROVEMENTS.md", "LICENSE", "pyproject.toml", ".github/workflows/ci.yml"):
+                     "docs/IMPROVEMENTS.md", "LICENSE", "pyproject.toml", ".github/workflows/ci.yml"):
             self.assertIsNone(forbidden.search((repo / name).read_text()), name)
         ci = (repo / ".github/workflows/ci.yml").read_text()
         uses_lines = [line.strip() for line in ci.splitlines() if "uses:" in line]
@@ -478,7 +478,7 @@ class Command(Sandbox):
 
     def test_full_disk_access_diagnostics_and_doctor(self):
         import errno
-        import schedule
+        from recap_ledger import schedule
 
         eperm = PermissionError(errno.EPERM, "Operation not permitted")
         eacces = PermissionError(errno.EACCES, "Permission denied")
@@ -497,7 +497,7 @@ class Command(Sandbox):
 
     def test_sigterm_rollback_and_hot_journal_diagnostic(self):
         import signal
-        repo = r.Path(__file__).resolve().parent
+        repo = r.Path(__file__).resolve().parents[1]
         db_path = self.state / "archive.sqlite3"
         script = f"""
 import os, signal, sqlite3, sys
@@ -529,7 +529,7 @@ with db:
             self.assertFalse(doc["ok"])
 
     def test_cli_zone_and_rezone(self):
-        from test_ledger import blob
+        from tests.test_ledger import blob
 
         src2 = self.root / "source_la"
         store(src2, blob(1, date="2026-02-01T04:00:00Z"))
@@ -549,7 +549,7 @@ with db:
     def test_installed_package_no_stdlib_shadowing(self):
         import shutil
 
-        repo = r.Path(__file__).resolve().parent
+        repo = r.Path(__file__).resolve().parents[1]
         venv = self.root / "venv"
         subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)],
                        check=True, capture_output=True, timeout=15)

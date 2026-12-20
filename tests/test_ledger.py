@@ -8,8 +8,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import timedelta
 from unittest.mock import patch
 
-import recaps as r
-from test_recaps import capture
+from recap_ledger import recaps as r
+from tests.test_recaps import capture
 
 NOW = r.datetime(2026, 7, 1, tzinfo=r.UTC)
 LEGACY = """
@@ -385,7 +385,7 @@ class Archive(Sandbox):
         self.assertEqual(row, ("real", 0.0, "integer", "integer"))
         self.assertFalse(r.json.loads(self.db.execute("SELECT body FROM captures").fetchone()[0])["duration"] != 0)
         # Validate rejects 2-char section string and NaN body.
-        import ledger
+        from recap_ledger import ledger
         with self.assertRaises(ValueError):
             ledger.record(r.uuid.UUID(int=1).hex, "2026-06-30T23:15:00+00:00",
                           '{"title":"a","summary":"b","duration":NaN,"sections":[],"points":[]}',
@@ -514,7 +514,7 @@ class Archive(Sandbox):
             r.schema(bad_db)
 
     def test_capture_structural_caps(self):
-        import ledger
+        from recap_ledger import ledger
 
         with patch.object(ledger, "MAX_SECTIONS", 2), \
                 patch.object(ledger, "MAX_POINTS", 4), \

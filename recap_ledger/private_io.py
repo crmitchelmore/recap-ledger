@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 CLOEXEC = getattr(os, "O_CLOEXEC", 0)
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | CLOEXEC
 BIDI_CONTROL = re.compile(r"[\u202a-\u202e\u2066-\u2069]")

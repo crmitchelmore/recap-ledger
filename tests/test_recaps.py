@@ -1,8 +1,8 @@
 import copy
 import unittest
 from unittest.mock import patch
-import recaps as r
-import schedule
+from recap_ledger import recaps as r
+from recap_ledger import schedule
 
 
 def capture(title="Example", date="2026-06-30T23:15:00+00:00"):

@@ -6,9 +6,9 @@ import stat
 from html.parser import HTMLParser
 from unittest.mock import patch
 
-import destinations as d
-import recaps as r
-from test_ledger import NOW, Sandbox, blob, store
+from recap_ledger import destinations as d
+from recap_ledger import recaps as r
+from tests.test_ledger import NOW, Sandbox, blob, store
 
 
 class Tags(HTMLParser):
@@ -249,7 +249,7 @@ class Formats(Sandbox):
         self.assertIn("Siri Recaps", self.render("text"))
 
     def test_visual_bidi_sanitized_in_visual_formats_only(self):
-        import notion as n
+        from recap_ledger import notion as n
 
         bidi = "Safe\u202e\u2066\u200f\u200e\u061c txt.exe"
         self.load(blob(1, title=bidi, summary=bidi, keypoints=[bidi],

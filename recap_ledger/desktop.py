@@ -1,0 +1,166 @@
+"""JSON transport for the local macOS app. No listener or model calls."""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+from contextlib import closing
+from uuid import UUID
+
+if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parents[1]))
+
+from recap_ledger import ledger, recaps, provenance
+from recap_ledger.private_io import Problem, private_dir, private_file, staged, publish
+
+STATE = recaps.STATE
+DEFAULTS = dict(interval=360, enabled=False, formats=[], source="", output="", parent="",
+                verify=True, stale=48, topics=True, timing=True, context=False, notion=False,
+                zone="Europe/London", lockWait=5)
+
+
+def read(path, default):
+    return json.loads(path.read_text()) if private_file(path) else default
+
+
+def write(path, value):
+    exists = private_file(path)
+    with staged(path) as f:
+        f.write(json.dumps(value).encode())
+        publish(f, path, replace=exists is not None)
+
+
+def settings(value, managed=False):
+    if not isinstance(value, dict):
+        raise Problem("Invalid settings")
+    cfg = {k: value.get(k, v) for k, v in DEFAULTS.items()}
+    if any(type(cfg[k]) != type(v) for k, v in DEFAULTS.items()):
+        raise Problem("Unexpected setting type")
+    if not 1 <= cfg["interval"] <= 1440 or not 1 <= cfg["stale"] <= 8760 or not 0 <= cfg["lockWait"] <= 60:
+        raise Problem("Check the collection interval and freshness threshold")
+    if not all(isinstance(f, str) and f in recaps.FORMATS for f in cfg["formats"]):
+        raise Problem("Unknown file format")
+    ledger.parse_zone(cfg["zone"])
+    if managed and cfg["output"] and Path(cfg["output"]) == STATE/"exports":
+        raise Problem("Choose a folder separate from the worker exports")
+    for field in ("source", "output"):
+        if cfg[field] and not Path(cfg[field]).is_absolute():
+            raise Problem("Select an absolute folder")
+    if cfg["notion"] and not managed:
+        try:
+            cfg["parent"] = str(UUID(cfg["parent"].strip()))
+        except ValueError:
+            raise Problem("Enter the Notion parent page UUID") from None
+    return cfg
+
+
+def cli(cfg, *, files=True, direct=True):
+    args = ["--stale-hours", str(cfg["stale"]), "--lock-wait", str(cfg["lockWait"])]
+    if cfg["source"]:
+        args += ["--source", cfg["source"]]
+    if files:
+        for fmt in cfg["formats"]:
+            args += ["--export", fmt]
+        if cfg["formats"] and cfg["output"]:
+            args += ["--output", cfg["output"]]
+    if direct and cfg["notion"]:
+        args += ["--parent", cfg["parent"]]
+        if cfg["verify"]:
+            args += ["--verify"]
+    return args
+
+
+def library(state, topics):
+    archive = state / "archive.sqlite3"
+    if not private_file(archive):
+        return []
+    meta = provenance.load(state / "metadata.json") if topics else {}
+    with closing(recaps.connect(archive, readonly=True)) as db:
+        result = []
+        for item in ledger.records(db):
+            row = item.to_dict()
+            obs = meta.get(item.id, {}).get("observations", {}).values()
+            top = max(obs, key=lambda x: x["modified"], default={})
+            row["tags"] = [x for x in top["tags"] if isinstance(x, str)] if isinstance(top.get("tags"), list) else []
+            row["points"] = list(dict.fromkeys(
+                [p for _, pts in row["sections"] for p in pts] + row["points"]))
+            result.append(row)
+    return result[::-1]
+
+
+def main():
+    os.umask(0o077)
+    request = json.load(sys.stdin)
+    mode = request["mode"]
+    private_dir(STATE)
+    service = read(STATE/"service.json", {})
+    managed = bool(service)
+    cfg_path = STATE/"desktop.json"
+    cfg = settings(read(cfg_path, {}), managed)
+    if mode == "save":
+        cfg = settings(request["config"], managed)
+        if cfg["output"]:
+            out = Path(cfg["output"])
+            if out.exists():
+                private_dir(out, create=False)
+        write(cfg_path, cfg)
+    elif mode == "refresh":
+        report = read(STATE / "status.json", {})
+        rows = library(STATE, cfg["topics"])
+        return dict(config=cfg, rows=rows, managed=managed,
+                    checked=service.get("checked") or report.get("checked"),
+                    latest=report.get("latest"), stale=report.get("stale", False),
+                    issue=service.get("error") or report.get("error"),
+                    nextRun=service.get("next"), destination=service.get("destination"),
+                    backup=service.get("backup"), version=recaps.VERSION)
+    elif managed and mode in ("collect", "verify", "backup"):
+        write(STATE / "request.json", dict(mode=mode, when=time.time()))
+        return dict(message="Request queued for the connected worker.")
+    else:
+        args = []
+        if mode == "collect":
+            args = cli(cfg)
+            if not (STATE/"archive.sqlite3").exists():
+                args += ["--zone", cfg["zone"]]
+        elif mode in ("preview", "export", "verify"):
+            args = cli(dict(cfg, source="", output=(cfg["output"] or str(STATE/"files")) if managed else cfg["output"]), direct=not managed) + ["--export-only"]
+            if mode == "preview":
+                args += ["--dry-run"]
+            if mode == "verify" and cfg["notion"] and "--verify" not in args:
+                args += ["--verify"]
+        elif mode in ("check", "doctor", "stats", "compact"):
+            args = ["--"+mode]
+        elif mode == "backup":
+            args = ["--backup", str(STATE.parent/"Recap Ledger Backups"/("ledger-"+str(time.time_ns())+".sqlite3"))]
+        elif mode == "rezone" and not managed:
+            args = ["--rezone", cfg["zone"]]
+        else:
+            raise Problem("Unsupported action")
+        import io
+        from contextlib import redirect_stdout, redirect_stderr
+        buf = io.StringIO()
+        with redirect_stdout(buf), redirect_stderr(buf):
+            code = recaps.main(args)
+        if code in (0, 2) and mode == "collect" and (cfg["topics"] or cfg["context"]):
+            metadata = STATE/"metadata.json"
+            folder = Path(cfg["source"]) if cfg["source"] else None
+            from recap_ledger.recaps import discover
+            def observations():
+                for record in provenance.extract(discover(folder, STATE), "local"):
+                    if not cfg["context"]:
+                        record.pop("context", None)
+                    if not cfg["topics"]:
+                        record.pop("tags", None)
+                    yield record
+            with recaps.locked(STATE):
+                saved = provenance.merge(provenance.load(metadata), observations())
+                provenance.save(metadata, saved)
+        return dict(message=buf.getvalue().strip(), failed=code == 1)
+    return dict(message="Saved")
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(main()))
+    except (Exception, SystemExit) as exc:
+        print(json.dumps(dict(failed=True, message=recaps.diagnostic(exc))))
