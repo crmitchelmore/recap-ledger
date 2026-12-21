@@ -2,132 +2,248 @@ import ServiceManagement
 import SwiftUI
 
 struct SetupView: View {
-  var section: String? = nil
+  var section: NavSection? = nil
   @EnvironmentObject var store: Library
   @State private var login = SMAppService.mainApp.status == .enabled
   @State private var compact = false
   @State private var publish = false
   @State private var regroup = false
-  let formats = [
-    ("markdown", "Markdown / Obsidian"), ("html", "HTML"), ("csv", "CSV"),
-    ("ics", "Calendar (.ics)"), ("json", "JSON"), ("jsonl", "JSON Lines"), ("text", "Plain text"),
-    ("org", "Org mode"),
-  ]
+  @State private var showAdvancedSchedule = false
+
+  private var activeSection: NavSection {
+    section ?? store.selected ?? .maintenance
+  }
+
   var body: some View {
     Form {
       if store.demo && !store.rendering {
-        Text("Sample data only. Leave Demo to configure your own Mac.").foregroundStyle(.secondary)
+        Section {
+          Label(
+            "Sample archive mode — leave Demo in the toolbar to configure your own Mac.",
+            systemImage: "sparkles"
+          )
+          .foregroundStyle(.secondary)
+        }
       }
-      switch section ?? store.selected {
-      case "Source": source
-      case "Schedule": schedule
-      case "Destinations": destinations
+
+      if section == nil {
+        Section {
+          HStack(spacing: 12) {
+            Image(systemName: activeSection.icon)
+              .font(.title2)
+              .foregroundStyle(Color.accentColor)
+              .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(activeSection.title).font(.headline)
+              Text(activeSection.subtitle)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            }
+          }
+          .padding(.vertical, 2)
+        }
+      }
+
+      switch activeSection {
+      case .source: source
+      case .schedule: schedule
+      case .destinations: destinations
       default: maintenance
       }
-    }.formStyle(.grouped).disabled(store.busy || (store.demo && !store.rendering))
-      .confirmationDialog("Regroup the full archive?", isPresented: $regroup) {
-        Button("Regroup") { store.run("rezone") }
-      } message: {
-        Text("This changes the dates used to group every capture. Make a backup before proceeding.")
-      }
-      .confirmationDialog("Compact the verified archive?", isPresented: $compact) {
-        Button("Compact") { store.run("compact") }
-      } message: {
-        Text("This rewrites the local SQLite file. Make a backup first.")
-      }
-      .confirmationDialog("Allow the entire archive to sync to Notion?", isPresented: $publish) {
-        Button("Enable Notion") { store.draft.notion = true }
-      } message: {
-        Text(
-          "Anyone with access to the destination can read the exported recaps. Use a dedicated private page."
-        )
-      }
-  }
-  func location(_ label: String, _ value: Binding<String>, _ hint: String) -> some View {
-    LabeledContent(label) {
-      Text(value.wrappedValue.isEmpty ? hint : value.wrappedValue).lineLimit(1).truncationMode(
-        .middle
+    }
+    .formStyle(.grouped)
+    .disabled(store.busy || (store.demo && !store.rendering))
+    .confirmationDialog("Regroup the full archive?", isPresented: $regroup) {
+      Button("Regroup") { store.run("rezone") }
+    } message: {
+      Text(
+        "This changes the dates and months used to group every capture. Make a backup before proceeding."
       )
-      .help(value.wrappedValue)
-      if !value.wrappedValue.isEmpty { Button("Reset") { value.wrappedValue = "" } }
-      Button("Choose…") { store.folder(value) }
+    }
+    .confirmationDialog("Compact the verified archive?", isPresented: $compact) {
+      Button("Compact") { store.run("compact") }
+    } message: {
+      Text("This rewrites the local SQLite file to reclaim space. Make a backup first.")
+    }
+    .confirmationDialog("Allow the entire archive to sync to Notion?", isPresented: $publish) {
+      Button("Enable Notion") { store.draft.notion = true }
+    } message: {
+      Text(
+        "Anyone with access to the destination page can read the exported recaps. Use a dedicated private page."
+      )
     }
   }
+
+  func location(_ label: String, _ value: Binding<String>, _ hint: String) -> some View {
+    LabeledContent(label) {
+      HStack(spacing: 8) {
+        Text(value.wrappedValue.isEmpty ? hint : value.wrappedValue)
+          .foregroundStyle(value.wrappedValue.isEmpty ? .secondary : .primary)
+          .lineLimit(1)
+          .truncationMode(.middle)
+          .help(value.wrappedValue)
+        if !value.wrappedValue.isEmpty {
+          Button("Reset") { value.wrappedValue = "" }
+        }
+        Button("Choose…") { store.folder(value) }
+      }
+    }
+  }
+
+  // MARK: - 1. Ingestion: Source & Privacy
   @ViewBuilder var source: some View {
-    Section("Siri Recaps") {
-      Label(
-        store.snapshot.rows.isEmpty
-          ? "Connect this Mac" : "\(store.snapshot.rows.count) archived recaps",
-        systemImage: "waveform"
-      )
-      .font(.headline)
-      Text(
-        "Sign in to your Apple Account and enable Siri AI in System Settings. Record a recap on a supported device and allow time for it to sync."
-      ).foregroundStyle(.secondary)
-      HStack {
+    Section("Siri Recaps Source") {
+      HStack(spacing: 12) {
+        Image(
+          systemName: store.snapshot.rows.isEmpty
+            ? "waveform.badge.magnifyingglass" : "checkmark.circle.fill"
+        )
+        .font(.title3)
+        .foregroundStyle(store.snapshot.rows.isEmpty ? Color.accentColor : Color.green)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(
+            store.snapshot.rows.isEmpty
+              ? "Ready to connect Siri Recaps"
+              : "\(store.snapshot.rows.count) archived recaps"
+          )
+          .font(.headline)
+          Text(
+            store.snapshot.rows.isEmpty
+              ? "Sign in to your Apple Account, enable Siri AI, and grant Full Disk Access if prompted."
+              : "Latest capture: \(store.snapshot.newest)"
+          )
+          .font(.callout)
+          .foregroundStyle(.secondary)
+        }
+      }
+      .padding(.vertical, 2)
+
+      HStack(spacing: 10) {
         Button("Open Siri Settings") {
           NSWorkspace.shared.open(
             URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension")!)
         }
-        if section == nil { Button("Run Diagnostics") { store.run("doctor") } }
+        Button("Full Disk Access") {
+          NSWorkspace.shared.open(
+            URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
+          )
+        }
+        if section == nil {
+          Button("Run Diagnostics") { store.run("doctor") }
+        }
       }
-      location("Source folder", $store.draft.source, "Automatic discovery")
+
+      location("Source folder", $store.draft.source, "Automatic discovery (recommended)")
       Text(
-        "Leave automatic discovery on unless you want to select the AgentSessionKit folder containing AgentSessionStore.sqlite. The collector reads a temporary copy."
-      ).font(.callout).foregroundStyle(.secondary)
+        "Automatic discovery finds AgentSessionStore.sqlite on this Mac and reads a temporary snapshot copy without modifying Siri’s database."
+      )
+      .font(.caption)
+      .foregroundStyle(.secondary)
     }
-    Section("Archive") {
-      LabeledContent("Latest capture", value: store.snapshot.newest)
-      LabeledContent(
-        "Last scan (UTC)",
-        value: store.snapshot.checked.map {
-          String($0.prefix(19)).replacingOccurrences(of: "T", with: " ")
-        } ?? "Never")
-      TextField("Time zone", text: $store.draft.zone).disabled(store.snapshot.managed)
-      if !store.snapshot.managed && !store.snapshot.rows.isEmpty {
-        Text("Save the zone, then regroup the archive. Check exports after changing time zones.")
-          .font(.caption).foregroundStyle(.secondary)
-        Button("Regroup by Time Zone…") { regroup = true }.disabled(store.dirty || section != nil)
+
+    Section("Privacy & Metadata") {
+      Toggle(isOn: $store.draft.topics) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Collect topic tags")
+          Text("Enables clickable topic filters in Library and top-topic summaries in Digests.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
       }
-      Button("Show Archive") { store.openFolder("") }
-    }
-    Section("Privacy") {
-      Toggle("Collect topic tags", isOn: $store.draft.topics)
-      Toggle("Keep additional source context locally", isOn: $store.draft.context)
-      Text(
-        "Context can include inferred location and media activity. Changes apply to new observations. Previously saved metadata stays in the archive."
-      ).font(.callout).foregroundStyle(.secondary)
+      Toggle(isOn: $store.draft.context) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Keep additional source context locally")
+          Text(
+            "May include inferred location and media playback activity. Stays local; changes apply to new observations only."
+          )
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        }
+      }
     }
   }
+
+  // MARK: - 1. Ingestion: Auto-Collect Schedule
   @ViewBuilder var schedule: some View {
-    Section("Automatic collection") {
-      Toggle("Run on a schedule", isOn: $store.draft.enabled)
+    Section("What Runs Automatically") {
+      VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 8) {
+          Image(systemName: store.draft.enabled ? "arrow.triangle.2.circlepath.circle.fill" : "hand.tap")
+            .foregroundStyle(store.draft.enabled ? Color.green : Color.secondary)
+          Text(
+            store.draft.enabled
+              ? "\(store.draft.intervalDescription): collect Siri recaps → update archive → run enabled exports"
+              : "Manual mode: collection and exports run only when you click Collect Now or Export Now"
+          )
+          .font(.callout.weight(.medium))
+        }
+        HStack {
+          Text("Auto-export targets: \(store.draft.activeExportSummary)")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          Spacer()
+          if section == nil {
+            Button("Configure Exports →") { store.selected = .destinations }
+              .buttonStyle(.link)
+              .font(.caption)
+          }
+        }
+      }
+      .padding(.vertical, 2)
+    }
+
+    Section("Collection Schedule") {
+      Toggle("Collect automatically on a schedule", isOn: $store.draft.enabled)
+
       HStack {
-        Text("Collect every")
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Frequency")
+          Text(store.draft.intervalDescription)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
         Spacer()
-        TextField("Minutes", value: $store.draft.interval, format: .number).multilineTextAlignment(
-          .trailing
-        ).labelsHidden().frame(width: 65)
-        Text("minutes").foregroundStyle(.secondary)
-        Stepper("Interval", value: $store.draft.interval, in: 1...1440).labelsHidden()
         Menu("Presets") {
-          ForEach([15, 30, 60, 180, 360, 720, 1440], id: \.self) { i in
-            Button(i < 60 ? "\(i) minutes" : i == 1440 ? "Daily" : "\(i/60) hr") {
-              store.draft.interval = i
+          ForEach([15, 30, 60, 180, 360, 720, 1440], id: \.self) { mins in
+            Button(Settings.describeInterval(mins)) {
+              store.draft.interval = mins
             }
           }
-        }.fixedSize()
-      }.disabled(!store.draft.enabled)
+        }
+        .fixedSize()
+        TextField("Minutes", value: $store.draft.interval, format: .number)
+          .textFieldStyle(.roundedBorder)
+          .multilineTextAlignment(.trailing)
+          .labelsHidden()
+          .frame(width: 64)
+        Text("min").foregroundStyle(.secondary)
+        Stepper("Interval", value: $store.draft.interval, in: 1...1440).labelsHidden()
+      }
+      .disabled(!store.draft.enabled)
+
       if store.snapshot.config.enabled,
         let date = store.snapshot.nextRun.map({ Date(timeIntervalSince1970: $0) }) ?? store.next
       {
-        LabeledContent("Next run", value: date.formatted(date: .abbreviated, time: .shortened))
+        LabeledContent("Next scheduled run", value: date.formatted(date: .abbreviated, time: .shortened))
       }
+
       if store.snapshot.managed {
-        Text("A connected worker runs the schedule even when this window is closed.")
-          .foregroundStyle(.secondary)
+        Label(
+          "A connected background worker runs the schedule even when this window is closed.",
+          systemImage: "server.rack"
+        )
+        .font(.callout)
+        .foregroundStyle(.secondary)
       } else {
-        Toggle("Open at login", isOn: $login).onChange(of: login) { _, newValue in
+        Toggle(isOn: $login) {
+          VStack(alignment: .leading, spacing: 2) {
+            Text("Open Recap Ledger at login")
+            Text("Keeps the menu bar icon running so scheduled collections resume automatically after sleep.")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          }
+        }
+        .onChange(of: login) { _, newValue in
           do {
             if newValue {
               try SMAppService.mainApp.register()
@@ -137,20 +253,105 @@ struct SetupView: View {
           } catch { store.notice = error.localizedDescription }
           login = SMAppService.mainApp.status == .enabled
         }
-        Text("Keep Recap Ledger open in the menu bar. Collection resumes after sleep.")
-          .foregroundStyle(.secondary)
       }
     }
-    Section("Advanced") {
-      Stepper(
-        "Flag inactivity after \(store.draft.stale) hours", value: $store.draft.stale, in: 1...8760)
-      Stepper(
-        "Wait \(store.draft.lockWait)s for an active writer", value: $store.draft.lockWait,
-        in: 0...60)
+
+    if section == nil {
+      Section {
+        DisclosureGroup("Advanced thresholds", isExpanded: $showAdvancedSchedule) {
+          Stepper(value: $store.draft.stale, in: 1...8760) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text("Flag source inactivity after \(store.draft.stale) hours")
+              Text("Shows a stale warning in the sidebar if Siri hasn’t synced new recaps.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+          }
+          Stepper(value: $store.draft.lockWait, in: 0...60) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text("Wait up to \(store.draft.lockWait)s for another writer")
+              Text("Prevents conflicts if a CLI run or backup holds the archive lock.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+          }
+        }
+      }
     }
   }
+
+  // MARK: - 3. Export & Auto-Export
   @ViewBuilder var destinations: some View {
-    Section("Notion") {
+    Section("Auto-Export & Manual Runs") {
+      VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 8) {
+          Image(
+            systemName: store.draft.activeExportCount > 0
+              ? (store.draft.enabled ? "checkmark.circle.fill" : "arrow.up.forward.circle.fill")
+              : "internaldrive"
+          )
+          .foregroundStyle(
+            store.draft.activeExportCount > 0
+              ? (store.draft.enabled ? Color.green : Color.accentColor) : Color.secondary)
+          VStack(alignment: .leading, spacing: 2) {
+            if store.draft.activeExportCount == 0 {
+              Text("Local archive only — no export destinations enabled")
+                .font(.callout.weight(.medium))
+              Text("Enable file formats or Notion below to export manually or automatically after collection.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            } else if store.draft.enabled {
+              Text("Auto-export active (\(store.draft.intervalDescription))")
+                .font(.callout.weight(.medium))
+              Text("Enabled destinations (\(store.draft.activeExportSummary)) update automatically whenever collection runs.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            } else {
+              Text("Exports enabled for manual runs (\(store.draft.activeExportSummary))")
+                .font(.callout.weight(.medium))
+              Text("Exports run when you click Collect Now or Export Now. Turn on Auto-Collect to run on a schedule.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+          }
+          Spacer()
+          if section == nil && !store.draft.enabled && store.draft.activeExportCount > 0 {
+            Button("Enable Schedule →") { store.selected = .schedule }
+              .buttonStyle(.link)
+              .font(.caption)
+          }
+        }
+
+        if section == nil {
+          HStack(spacing: 10) {
+            Button("Preview Changes") { store.run("preview") }
+              .disabled(store.dirty || store.draft.activeExportCount == 0)
+              .help(
+                store.dirty
+                  ? "Save changes before previewing"
+                  : "Dry-run enabled exports without writing files or Notion pages")
+            Button("Export Now") { store.run("export") }
+              .buttonStyle(.borderedProminent)
+              .disabled(store.dirty || store.draft.activeExportCount == 0)
+              .help(
+                store.dirty
+                  ? "Save changes before exporting"
+                  : "Write all enabled destinations immediately")
+            Button("Open Export Folder") {
+              let base = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+                "Library/Application Support/RecapLedger")
+              store.openFolder(
+                store.draft.output.isEmpty
+                  ? base.appendingPathComponent(store.snapshot.managed ? "files" : "exports").path
+                  : store.draft.output)
+            }
+          }
+        }
+      }
+      .padding(.vertical, 2)
+    }
+
+    Section("Notion Monthly Sync") {
       if !store.snapshot.managed {
         NotionConnectionView(setup: section != nil)
       } else {
@@ -160,8 +361,7 @@ struct SetupView: View {
             get: { store.draft.notion },
             set: { v in if v { publish = true } else { store.draft.notion = false } }))
         if store.draft.notion {
-
-          Label("Connected through the local worker", systemImage: "checkmark.circle")
+          Label("Connected through the local worker", systemImage: "checkmark.circle.fill")
             .foregroundStyle(.green)
           if let target = store.snapshot.destination, let url = URL(string: target),
             url.host == "app.notion.com"
@@ -170,69 +370,155 @@ struct SetupView: View {
           }
           Toggle("Include capture dates, duration and source", isOn: $store.draft.timing)
           Text(
-            "Topic visibility follows the Source setting. Saving a change updates existing pages on the next sync."
-          ).font(.caption).foregroundStyle(.secondary)
-
+            "Topic visibility follows the Source & Privacy setting. Saving a change updates existing pages on the next sync."
+          )
+          .font(.caption)
+          .foregroundStyle(.secondary)
           Toggle("Verify unchanged pages on every run", isOn: $store.draft.verify)
-          Button("Verify & Sync") { store.run("verify") }.disabled(store.dirty || section != nil)
+          Button("Verify & Sync") { store.run("verify") }
+            .disabled(store.dirty || section != nil)
         }
       }
     }
-    Section("File exports") {
-      ForEach(formats, id: \.0) { id, title in
-        Toggle(
-          title,
-          isOn: Binding(
-            get: { store.draft.formats.contains(id) },
-            set: { value in
-              store.draft.formats.removeAll { $0 == id }
-              if value { store.draft.formats.append(id) }
-            }))
-      }
-      location(
-        "Folder", $store.draft.output,
-        store.snapshot.managed ? "Archive / files" : "Archive / exports")
-      Text(
-        "Select a dedicated private folder. All selected formats contain the entire archive. Disabling a format keeps previously exported files."
-      ).font(.caption).foregroundStyle(.secondary)
-      HStack {
-        Button("Preview") { store.run("preview") }
-        Button("Export Now") { store.run("export") }
-        Button("Show Files") {
-          let base = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
-            "Library/Application Support/RecapLedger")
-          store.openFolder(
-            store.draft.output.isEmpty
-              ? base.appendingPathComponent(store.snapshot.managed ? "files" : "exports").path
-              : store.draft.output)
+
+    Section("Local File Exports") {
+      HStack(spacing: 8) {
+        Text("Quick presets:")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        Button("Obsidian / Notes") {
+          store.draft.formats = ["markdown", "html"]
         }
-      }.disabled(store.dirty || section != nil || store.draft.formats.isEmpty)
+        .controlSize(.small)
+        Button("Structured Data") {
+          store.draft.formats = ["json", "csv"]
+        }
+        .controlSize(.small)
+        if !store.draft.formats.isEmpty {
+          Button("Clear All") {
+            store.draft.formats = []
+          }
+          .controlSize(.small)
+        }
+      }
+
+      location(
+        "Destination folder", $store.draft.output,
+        store.snapshot.managed ? "Archive / files (default)" : "Archive / exports (default)")
+      Text(
+        "Use a dedicated private folder (0700). Each enabled format writes the complete archive; disabling a format leaves existing files untouched."
+      )
+      .font(.caption)
+      .foregroundStyle(.secondary)
+
+      ForEach(ExportFormatInfo.all) { info in
+        Toggle(
+          isOn: Binding(
+            get: { store.draft.formats.contains(info.id) },
+            set: { value in
+              store.draft.formats.removeAll { $0 == info.id }
+              if value { store.draft.formats.append(info.id) }
+            })
+        ) {
+          VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+              Text(info.title)
+              Text(info.filename)
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+            }
+            Text(info.detail)
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          }
+        }
+      }
     }
   }
+
+  // MARK: - 2. Organise & Manage: Archive & Health
   @ViewBuilder var maintenance: some View {
-    Section("Storage") {
-      LabeledContent("Collector version", value: store.snapshot.version)
+    Section("Archive Overview") {
+      LabeledContent("Archived recaps", value: "\(store.snapshot.rows.count)")
+      LabeledContent("Latest capture", value: store.snapshot.newest)
+      LabeledContent(
+        "Last scan (UTC)",
+        value: store.snapshot.checked.map {
+          String($0.prefix(19)).replacingOccurrences(of: "T", with: " ")
+        } ?? "Never")
+      LabeledContent("Collector version", value: store.snapshot.version.isEmpty ? "—" : store.snapshot.version)
+      Button("Open Archive Folder") { store.openFolder("") }
+    }
+
+    Section("Time Zone & Day Grouping") {
+      LabeledContent("Archive time zone") {
+        HStack(spacing: 8) {
+          TextField("Time zone", text: $store.draft.zone, prompt: Text("e.g. Europe/London"))
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .frame(width: 210)
+            .disabled(store.snapshot.managed)
+          if !store.draft.isValidTimeZone {
+            Image(systemName: "exclamationmark.triangle.fill")
+              .foregroundStyle(.orange)
+              .help("Enter a valid IANA time zone identifier such as Europe/London or America/New_York")
+          }
+          Menu("Common") {
+            Button("This Mac (\(TimeZone.current.identifier))") {
+              store.draft.zone = TimeZone.current.identifier
+            }
+            Divider()
+            ForEach(Settings.commonTimeZones, id: \.self) { tz in
+              Button(tz) { store.draft.zone = tz }
+            }
+          }
+          .fixedSize()
+          .disabled(store.snapshot.managed)
+        }
+      }
+
+      if !store.snapshot.managed && !store.snapshot.rows.isEmpty {
+        HStack {
+          Text("Save a new zone, then regroup to recompute day/month buckets across existing recaps.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          Spacer()
+          Button("Regroup Archive…") { regroup = true }
+            .disabled(store.dirty || !store.draft.isValidTimeZone || section != nil)
+        }
+      }
+    }
+
+    Section("Backups & Integrity") {
       if let backup = store.snapshot.backup {
         LabeledContent("Last verified backup", value: backup)
       }
-      Button(store.snapshot.managed ? "Back Up to Encrypted Storage" : "Back Up Database") {
-        store.run("backup")
+      HStack(spacing: 10) {
+        Button(store.snapshot.managed ? "Back Up to Encrypted Storage" : "Back Up Database") {
+          store.run("backup")
+        }
+        Button("Check Integrity") { store.run("check") }
+        Button("Archive Statistics") { store.run("stats") }
+        Button("Compact Database…") { compact = true }
       }
       if !store.snapshot.managed {
         Text(
-          "The database backup is local and unencrypted. Back up separate metadata and settings too."
-        ).foregroundStyle(.secondary)
+          "Backups are saved to a sibling “Recap Ledger Backups” folder and are verified with SQLite integrity checks. Back up metadata and settings separately."
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
       }
-      Button("Check Integrity") { store.run("check") }
-      Button("Archive Statistics") { store.run("stats") }
-      Button("Compact Database…") { compact = true }
     }
-    Section("Support") {
-      if section == nil { Button("Run Diagnostics") { store.run("doctor") } }
-      Button("Show Archive Folder") { store.openFolder("") }
-      Link(
-        "Setup and recovery guide",
-        destination: URL(string: "https://github.com/crmitchelmore/recap-ledger#readme")!)
+
+    Section("Diagnostics & Support") {
+      HStack(spacing: 12) {
+        if section == nil {
+          Button("Run Diagnostics") { store.run("doctor") }
+        }
+        Link(
+          "Setup and Recovery Guide",
+          destination: URL(string: "https://github.com/crmitchelmore/recap-ledger#readme")!)
+      }
     }
   }
 }

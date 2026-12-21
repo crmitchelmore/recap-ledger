@@ -10,22 +10,25 @@ import SwiftUI
     else { return }
     let folder = URL(fileURLWithPath: args[i + 1], isDirectory: true)
     Task { @MainActor in
-      for section in ["Library", "Schedule", "Destinations", "Digests", "Review", "Source"] {
+      let sections: [NavSection] = [
+        .library, .schedule, .destinations, .digests, .review, .source, .maintenance,
+      ]
+      for section in sections {
         let example = Library()
         example.demo = true
         example.run()
         example.selected = section
         example.rendering = true
         let view = NSHostingView(
-          rootView: ContentView().environmentObject(example).frame(width: 1010, height: 830)
+          rootView: ContentView().environmentObject(example).frame(width: 1120, height: 820)
             .background(Color(nsColor: .windowBackgroundColor)).preferredColorScheme(.light))
         let window = NSWindow(
-          contentRect: NSRect(x: 0, y: 0, width: 1010, height: 830),
+          contentRect: NSRect(x: 0, y: 0, width: 1120, height: 820),
           styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered,
           defer: false)
         window.appearance = NSAppearance(named: .aqua)
         window.isReleasedWhenClosed = false
-        window.title = section
+        window.title = section.title
         window.contentView = view
         window.orderBack(nil)
         window.titleVisibility = .visible
@@ -35,7 +38,7 @@ import SwiftUI
         view.cacheDisplay(in: view.bounds, to: image)
         if let png = image.representation(using: .png, properties: [:]) {
           try? png.write(
-            to: folder.appendingPathComponent(section.lowercased() + ".png"),
+            to: folder.appendingPathComponent(section.snapshotFilename),
             options: .withoutOverwriting)
         }
         window.close()
