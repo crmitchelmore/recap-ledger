@@ -65,7 +65,7 @@ enum Collector {
   @Published var notice = ""
   @Published var selected: NavSection? = .library
   @Published var query = ""
-  @Published var selectedMonth = ""
+  @Published var timeframe: LibraryTimeframe = .all
   @Published var selectedTopic: String? = nil
   @Published var sortOrder: LibrarySort = .newest
   @Published var selectedCaptureID: String? = nil
@@ -106,13 +106,24 @@ enum Collector {
   }
 
   var filtered: [Capture] {
+    let newestDay = snapshot.rows.map(\.day).max()
     let matching = snapshot.rows.filter { item in
       let queryOK = item.matches(query)
-      let monthOK = selectedMonth.isEmpty || item.day.hasPrefix(selectedMonth)
+      let timeOK: Bool
+      switch timeframe {
+      case .all:
+        timeOK = true
+      case .month(let m):
+        timeOK = item.day.hasPrefix(m)
+      case .last7Days:
+        timeOK = Self.isWithin(days: 7, day: item.day, anchor: newestDay)
+      case .last30Days:
+        timeOK = Self.isWithin(days: 30, day: item.day, anchor: newestDay)
+      }
       let topicOK =
         selectedTopic == nil
         || item.tags.contains(where: { $0.caseInsensitiveCompare(selectedTopic!) == .orderedSame })
-      return queryOK && monthOK && topicOK
+      return queryOK && timeOK && topicOK
     }
     switch sortOrder {
     case .newest:
@@ -124,6 +135,17 @@ enum Collector {
     }
   }
 
+  private static func isWithin(days: Int, day: String, anchor: String?) -> Bool {
+    let fmt = DateFormatter()
+    fmt.locale = Locale(identifier: "en_GB")
+    fmt.dateFormat = "yyyy-MM-dd"
+    guard let itemDate = fmt.date(from: day) else { return true }
+    let ref = anchor.flatMap { fmt.date(from: $0) } ?? Date()
+    guard let cutoff = Calendar(identifier: .iso8601).date(byAdding: .day, value: -(days - 1), to: ref)
+    else { return true }
+    return itemDate >= cutoff
+  }
+
   var activeCapture: Capture? {
     if let id = selectedCaptureID, let match = filtered.first(where: { $0.id == id }) {
       return match
@@ -133,7 +155,10 @@ enum Collector {
 
   func openInLibrary(_ item: Capture) {
     if !item.matches(query) { query = "" }
-    if !selectedMonth.isEmpty && !item.day.hasPrefix(selectedMonth) { selectedMonth = "" }
+    if timeframe != .all {
+      if case .month(let m) = timeframe, !item.day.hasPrefix(m) { timeframe = .all }
+      if timeframe == .last7Days || timeframe == .last30Days { timeframe = .all }
+    }
     if let topic = selectedTopic,
       !item.tags.contains(where: { $0.caseInsensitiveCompare(topic) == .orderedSame })
     {
@@ -151,7 +176,7 @@ enum Collector {
 
   func clearFilters() {
     query = ""
-    selectedMonth = ""
+    timeframe = .all
     selectedTopic = nil
   }
 

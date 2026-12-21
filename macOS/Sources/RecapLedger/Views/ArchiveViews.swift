@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CaptureList: View {
   @EnvironmentObject var store: Library
+  @State private var copiedDigest = false
 
   var body: some View {
     let rows = store.filtered
@@ -9,9 +10,22 @@ struct CaptureList: View {
     let sortedDays =
       store.sortOrder == .oldest ? groups.keys.sorted(by: <) : groups.keys.sorted(by: >)
     let months = Set(store.snapshot.rows.map(\.month)).sorted(by: >)
+    let totalMinutes = rows.reduce(0) { $0 + $1.minutes }
+    let activeDays = Set(rows.map(\.day)).count
+    let followUpCount = rows.reduce(0) { $0 + $1.followUps.count }
+    let topTags = Dictionary(grouping: rows.flatMap(\.tags), by: { $0 }).sorted {
+      $0.value.count == $1.value.count ? $0.key < $1.key : $0.value.count > $1.value.count
+    }.map { ($0.key, $0.value.count) }
+    let digestHeading: String = {
+      var parts: [String] = []
+      if store.timeframe != .all { parts.append(store.timeframe.label) }
+      if let topic = store.selectedTopic { parts.append(topic) }
+      if !store.query.isEmpty { parts.append("“\(store.query)”") }
+      return parts.isEmpty ? "All Recaps" : parts.joined(separator: " · ")
+    }()
 
     VStack(spacing: 0) {
-      // Search, month, and sort bar
+      // Search, timeframe, and sort bar
       HStack(spacing: 10) {
         HStack(spacing: 7) {
           Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -36,40 +50,22 @@ struct CaptureList: View {
         .layoutPriority(0)
 
         Menu {
-          Button {
-            store.selectedMonth = ""
-          } label: {
-            if store.selectedMonth.isEmpty {
-              Label("All months", systemImage: "checkmark")
-            } else {
-              Text("All months")
-            }
-          }
+          timeframeMenuItem(.all)
+          timeframeMenuItem(.last7Days)
+          timeframeMenuItem(.last30Days)
           if !months.isEmpty {
             Divider()
             ForEach(months, id: \.self) { m in
-              Button {
-                store.selectedMonth = m
-              } label: {
-                if store.selectedMonth == m {
-                  Label(RecapFormat.monthLabel(m), systemImage: "checkmark")
-                } else {
-                  Text(RecapFormat.monthLabel(m))
-                }
-              }
+              timeframeMenuItem(.month(m))
             }
           }
         } label: {
-          Label(
-            store.selectedMonth.isEmpty
-              ? "All months" : RecapFormat.monthLabel(store.selectedMonth),
-            systemImage: "calendar"
-          )
+          Label(store.timeframe.label, systemImage: "calendar")
         }
         .menuStyle(.button)
         .fixedSize()
         .layoutPriority(1)
-        .help("Filter recaps by month")
+        .help("Filter recaps by timeframe or month")
 
         Menu {
           ForEach(LibrarySort.allCases) { order in
@@ -94,32 +90,65 @@ struct CaptureList: View {
       .padding(.horizontal, 16)
       .padding(.vertical, 10)
 
-      // Topic filter strip
-      if !store.allTopics.isEmpty {
-        ScrollView(.horizontal, showsIndicators: false) {
-          HStack(spacing: 7) {
-            TopicPill(
-              title: "All",
-              count: store.snapshot.rows.count,
-              active: store.selectedTopic == nil
-            ) {
-              store.selectedTopic = nil
-            }
-            ForEach(store.allTopics.prefix(12), id: \.name) { topic in
-              TopicPill(
-                title: topic.name,
-                count: topic.count,
-                active: store.selectedTopic?.caseInsensitiveCompare(topic.name) == .orderedSame
-              ) {
-                store.selectedTopic =
-                  store.selectedTopic?.caseInsensitiveCompare(topic.name) == .orderedSame
-                  ? nil : topic.name
+      // Topic filter pills + compact period summary & Copy Digest
+      if !store.snapshot.rows.isEmpty {
+        HStack(spacing: 10) {
+          if !store.allTopics.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+              HStack(spacing: 7) {
+                TopicPill(
+                  title: "All",
+                  count: store.snapshot.rows.count,
+                  active: store.selectedTopic == nil
+                ) {
+                  store.selectedTopic = nil
+                }
+                ForEach(store.allTopics.prefix(12), id: \.name) { topic in
+                  TopicPill(
+                    title: topic.name,
+                    count: topic.count,
+                    active: store.selectedTopic?.caseInsensitiveCompare(topic.name) == .orderedSame
+                  ) {
+                    store.selectedTopic =
+                      store.selectedTopic?.caseInsensitiveCompare(topic.name) == .orderedSame
+                      ? nil : topic.name
+                  }
+                }
               }
             }
+          } else {
+            Spacer()
           }
-          .padding(.horizontal, 16)
-          .padding(.bottom, 10)
+
+          if !rows.isEmpty {
+            HStack(spacing: 10) {
+              Text(
+                "\(rows.count) recaps · \(totalMinutes) min · \(activeDays)d\(followUpCount > 0 ? " · \(followUpCount) follow-ups" : "")"
+              )
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .monospacedDigit()
+              .lineLimit(1)
+              .fixedSize()
+
+              Button {
+                RecapFormat.copy(
+                  RecapFormat.digestMarkdown(title: digestHeading, items: rows, topTags: topTags))
+                copiedDigest = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copiedDigest = false }
+              } label: {
+                Label(
+                  copiedDigest ? "Copied Digest" : "Copy Digest",
+                  systemImage: copiedDigest ? "checkmark" : "doc.on.doc")
+              }
+              .controlSize(.small)
+              .fixedSize()
+              .help("Copy a Markdown digest of the currently shown recaps")
+            }
+          }
         }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 10)
       }
 
       Divider()
@@ -177,6 +206,18 @@ struct CaptureList: View {
             .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
           }
         }
+      }
+    }
+  }
+
+  private func timeframeMenuItem(_ option: LibraryTimeframe) -> some View {
+    Button {
+      store.timeframe = option
+    } label: {
+      if store.timeframe == option {
+        Label(option.label, systemImage: "checkmark")
+      } else {
+        Text(option.label)
       }
     }
   }
@@ -623,187 +664,6 @@ struct FollowUpBadge: View {
       .padding(.vertical, 3)
       .background(color.opacity(0.12))
       .clipShape(Capsule())
-  }
-}
-
-struct DigestView: View {
-  @EnvironmentObject var store: Library
-  @State private var weekly = true
-  @State private var at = ""
-  @State private var copied = false
-
-  var body: some View {
-    let groups = Dictionary(grouping: store.snapshot.rows) { r in
-      weekly ? RecapFormat.weekStart(r.day) : r.month
-    }
-    let keys = groups.keys.sorted(by: >)
-    let key = keys.contains(at) ? at : keys.first ?? ""
-    let items = groups[key] ?? []
-    let tags = Dictionary(grouping: items.flatMap(\.tags), by: { $0 }).sorted {
-      $0.value.count == $1.value.count ? $0.key < $1.key : $0.value.count > $1.value.count
-    }.map { ($0.key, $0.value.count) }
-    let periodLabel =
-      key.isEmpty ? "No data" : (weekly ? RecapFormat.weekRangeLabel(key) : RecapFormat.monthLabel(key))
-    let totalMinutes = items.reduce(0) { $0 + $1.minutes }
-    let activeDays = Set(items.map(\.day)).count
-    let followUpCount = items.reduce(0) { $0 + $1.followUps.count }
-
-    VStack(spacing: 0) {
-      HStack(spacing: 12) {
-        Picker("Period", selection: $weekly) {
-          Text("Weekly").tag(true)
-          Text("Monthly").tag(false)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .frame(width: 175)
-
-        if !keys.isEmpty {
-          Menu {
-            ForEach(keys, id: \.self) { k in
-              Button {
-                at = k
-              } label: {
-                let label = weekly ? RecapFormat.weekRangeLabel(k) : RecapFormat.monthLabel(k)
-                if k == key {
-                  Label(label, systemImage: "checkmark")
-                } else {
-                  Text(label)
-                }
-              }
-            }
-          } label: {
-            Label(periodLabel, systemImage: "calendar")
-          }
-          .menuStyle(.button)
-          .fixedSize()
-        }
-
-        Spacer()
-
-        Button {
-          RecapFormat.copy(
-            RecapFormat.digestMarkdown(title: periodLabel, items: items, topTags: tags))
-          copied = true
-          DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copied = false }
-        } label: {
-          Label(copied ? "Copied Digest" : "Copy Digest", systemImage: copied ? "checkmark" : "doc.on.doc")
-        }
-        .disabled(items.isEmpty)
-      }
-      .padding(.horizontal, 18)
-      .padding(.vertical, 12)
-
-      Divider()
-
-      if items.isEmpty {
-        ContentUnavailableView(
-          "No recaps for this period",
-          systemImage: "calendar",
-          description: Text("Collect recaps first, then come back here for weekly and monthly digests.")
-        )
-      } else {
-        ScrollView {
-          VStack(alignment: .leading, spacing: 18) {
-            // Metric cards
-            HStack(spacing: 12) {
-              metricCard("Recaps", value: "\(items.count)", icon: "waveform")
-              metricCard("Recorded", value: "\(totalMinutes) min", icon: "clock")
-              metricCard("Active Days", value: "\(activeDays)", icon: "calendar")
-              metricCard("Follow-ups", value: "\(followUpCount)", icon: "checklist")
-            }
-
-            // Interactive top topics
-            if !tags.isEmpty {
-              VStack(alignment: .leading, spacing: 8) {
-                Text("Top Topics — click any topic to filter Library")
-                  .font(.subheadline.weight(.semibold))
-                  .foregroundStyle(.secondary)
-                ScrollView(.horizontal, showsIndicators: false) {
-                  HStack(spacing: 8) {
-                    ForEach(tags.prefix(10), id: \.0) { tag, count in
-                      TopicPill(title: tag, count: count, active: false) {
-                        store.filterByTopic(tag)
-                      }
-                    }
-                  }
-                }
-              }
-            }
-
-            // Daily highlights
-            VStack(alignment: .leading, spacing: 10) {
-              Text("Highlights · \(periodLabel)")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-              VStack(spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                  Button {
-                    store.openInLibrary(item)
-                  } label: {
-                    HStack(alignment: .top, spacing: 14) {
-                      VStack(alignment: .leading, spacing: 2) {
-                        Text(RecapFormat.shortDayLabel(item.day))
-                          .font(.callout.weight(.medium))
-                          .monospacedDigit()
-                        Text("\(item.minutes) min")
-                          .font(.caption)
-                          .foregroundStyle(.secondary)
-                      }
-                      .frame(width: 82, alignment: .leading)
-
-                      VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title).font(.headline)
-                        Text(item.summary)
-                          .font(.callout)
-                          .lineLimit(2)
-                          .foregroundStyle(.secondary)
-                      }
-                      Spacer()
-                      Image(systemName: "chevron.right")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .padding(.top, 4)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
-                    .contentShape(Rectangle())
-                  }
-                  .buttonStyle(.plain)
-                  if idx < items.count - 1 { Divider().padding(.leading, 14) }
-                }
-              }
-              .background(Color(nsColor: .controlBackgroundColor))
-              .clipShape(RoundedRectangle(cornerRadius: 10))
-              .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                  .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-              )
-            }
-          }
-          .padding(18)
-        }
-      }
-    }
-  }
-
-  private func metricCard(_ title: String, value: String, icon: String) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Label(title, systemImage: icon)
-        .font(.caption)
-        .foregroundStyle(.secondary)
-      Text(value)
-        .font(.title2.bold())
-        .monospacedDigit()
-    }
-    .padding(12)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color(nsColor: .controlBackgroundColor))
-    .clipShape(RoundedRectangle(cornerRadius: 10))
-    .overlay(
-      RoundedRectangle(cornerRadius: 10)
-        .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-    )
   }
 }
 

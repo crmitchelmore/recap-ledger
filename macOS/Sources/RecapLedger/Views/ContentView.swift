@@ -5,7 +5,7 @@ struct ContentView: View {
   @EnvironmentObject var store: Library
 
   private let ingestionSections: [NavSection] = [.source, .schedule]
-  private let organiseSections: [NavSection] = [.library, .digests, .review, .maintenance]
+  private let organiseSections: [NavSection] = [.library, .review, .maintenance]
   private let exportSections: [NavSection] = [.destinations, .manualExport]
 
   var body: some View {
@@ -95,7 +95,6 @@ struct ContentView: View {
           switch store.selected ?? .library {
           case .library: CaptureList()
           case .review: ReviewView()
-          case .digests: DigestView()
           default: SetupView()
           }
         }

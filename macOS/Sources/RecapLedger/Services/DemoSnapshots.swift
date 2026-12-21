@@ -12,7 +12,7 @@ import SwiftUI
     let audit = args.contains("--audit")
     Task { @MainActor in
       let sections: [NavSection] = [
-        .library, .schedule, .destinations, .manualExport, .digests, .review, .source, .maintenance,
+        .library, .schedule, .destinations, .manualExport, .review, .source, .maintenance,
       ]
       for section in sections {
         await capture(
@@ -31,8 +31,8 @@ import SwiftUI
       }
 
       if audit {
-        // Narrow min-width check (920x620) for Library, Digests, Maintenance
-        for section in [NavSection.library, .digests, .maintenance] {
+        // Narrow min-width check (920x620) for Library, Review, Maintenance
+        for section in [NavSection.library, .review, .maintenance] {
           await capture(
             view: {
               let example = Library()

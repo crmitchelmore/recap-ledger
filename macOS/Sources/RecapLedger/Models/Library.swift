@@ -5,7 +5,6 @@ enum NavSection: String, CaseIterable, Identifiable, Hashable {
   case source = "Source"
   case schedule = "Schedule"
   case library = "Library"
-  case digests = "Digests"
   case review = "Review"
   case maintenance = "Maintenance"
   case destinations = "Destinations"
@@ -18,7 +17,6 @@ enum NavSection: String, CaseIterable, Identifiable, Hashable {
     case .source: return "Source & Privacy"
     case .schedule: return "Auto-Collect"
     case .library: return "Library"
-    case .digests: return "Digests"
     case .review: return "Follow-ups"
     case .maintenance: return "Archive & Health"
     case .destinations: return "Auto-Export"
@@ -31,7 +29,6 @@ enum NavSection: String, CaseIterable, Identifiable, Hashable {
     case .source: return "waveform"
     case .schedule: return "clock.arrow.circlepath"
     case .library: return "books.vertical"
-    case .digests: return "calendar"
     case .review: return "checklist"
     case .maintenance: return "externaldrive"
     case .destinations: return "arrow.triangle.2.circlepath"
@@ -46,9 +43,7 @@ enum NavSection: String, CaseIterable, Identifiable, Hashable {
     case .schedule:
       return "Keep your archive current automatically and trigger Auto-Export on every run."
     case .library:
-      return "Browse, search, filter by topic, and copy notes from your archived recaps."
-    case .digests:
-      return "Review weekly or monthly summaries and jump straight into topics."
+      return "Browse, search, filter by timeframe or topic, and copy notes or digests."
     case .review:
       return "Inspect decisions, commitments, reminders, and tasks spotted locally in recap text."
     case .maintenance:
@@ -61,6 +56,22 @@ enum NavSection: String, CaseIterable, Identifiable, Hashable {
   }
 
   var snapshotFilename: String { rawValue.lowercased() + ".png" }
+}
+
+enum LibraryTimeframe: Hashable {
+  case all
+  case last7Days
+  case last30Days
+  case month(String)
+
+  var label: String {
+    switch self {
+    case .all: return "All time"
+    case .last7Days: return "Last 7 days"
+    case .last30Days: return "Last 30 days"
+    case .month(let m): return RecapFormat.monthLabel(m)
+    }
+  }
 }
 
 enum LibrarySort: String, CaseIterable, Identifiable {

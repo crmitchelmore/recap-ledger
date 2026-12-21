@@ -19,7 +19,7 @@ The demo uses nine fictional captures, has no live destinations and does not tou
 The sidebar mirrors the lifecycle of your recaps:
 
 1. **Ingestion** (**Source & Privacy**, **Auto-Collect**) — view live macOS Full Disk Access and Siri store status, run clean minimal diagnostics, choose metadata privacy options, and configure automatic background collection and optional safeguards.
-2. **Organise & Manage** (**Library**, **Digests**, **Follow-ups**, **Archive & Health**) — search, filter by topic or month, read recaps inline with one-click Markdown/summary copy, browse weekly or monthly digests, collect follow-up checklists, and manage time zone, backups, and archive integrity.
+2. **Organise & Manage** (**Library**, **Follow-ups**, **Archive & Health**) — search, filter by timeframe (last 7/30 days or month) or topic, see live period metrics and copy Markdown digests, read full structured recap sections with one-click copy, collect follow-up checklists, and manage time zone, backups, and archive integrity.
 3. **Export & Sync** (**Auto-Export**, **One-Off Export**) — configure destinations (Notion monthly sync and local file formats) that update automatically with your schedule, or run an immediate manual one-off export in any format without changing your saved schedule.
 
 ## First collection
@@ -45,11 +45,9 @@ Additional capture sources and export destinations can be implemented via adapte
 
 ## Organise, digest and act on recaps
 
-- **Library**: Search titles, dates, summaries, topics and key points together, filter by month or clickable topic pills, sort by newest/oldest/longest, and read recaps inline with **Copy Summary**, **Copy Markdown**, detected follow-ups, and related recaps.
-- **Digests**: Review weekly or monthly metrics, click any top topic to jump straight into a filtered Library view, or click **Copy Digest** for a formatted Markdown summary.
+- **Library**: Search titles, dates, summaries, topics and keypoint sections together, filter by timeframe (`Last 7 days`, `Last 30 days`, or any month) or clickable topic pills, sort by newest/oldest/longest, copy a Markdown digest of any filtered view with **Copy Digest**, and read full structured recap sections inline with **Copy Summary**, **Copy Markdown**, detected follow-ups, and related recaps.
 - **Follow-ups**: Review possible decisions, commitments, reminders and tasks extracted locally with English phrase matching (no cloud model is contacted). Filter by category with live counts, copy individual tasks, or click **Copy as Checklist**.
 
-![Weekly digest](digests.png)
 ![Possible follow-ups](review.png)
 
 ## Archive & Health
