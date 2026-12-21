@@ -352,7 +352,7 @@ def _validate_options(parser: Parser, args: argparse.Namespace, scheduled: bool)
            "--export-only needs a destination and excludes --source and --zone.")
     non_collect = any((args.check, args.search is not None, args.show is not None, args.stats,
                        args.doctor, args.compact, args.backup is not None, args.rezone is not None))
-    reject(non_collect and (selected or bool(args.source) or args.zone is not None),
+    reject(non_collect and (selected or (bool(args.source) and not args.doctor) or args.zone is not None),
            "Read-only and maintenance modes exclude export, source and --zone options.")
     reject(args.backup is not None and (args.backup == Path(args.backup.anchor)
                                         or args.backup.is_relative_to(args.state)
@@ -520,7 +520,7 @@ def doctor_report(args: argparse.Namespace) -> dict[str, Any]:
     report: dict[str, Any] = {
         "version": VERSION, "python": sys.version.split()[0], "sqlite": sqlite3.sqlite_version,
         "london_tz": london_ok, "tls_ca_available": tls_ok,
-        "source_access": _check_source_access(SOURCE, issues),
+        "source_access": _check_source_access(args.source or SOURCE, issues),
         "state_exists": False, "state_private": False, "archive_exists": False,
         "archive_version": None, "archive_zone": None, "integrity": None,
         "interrupted_write": False, "missing_indexes": [], "blocked": None,

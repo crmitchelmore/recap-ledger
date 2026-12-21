@@ -80,3 +80,35 @@ class DesktopTests(unittest.TestCase):
             self.assertTrue(result["failed"])
             send.assert_not_called()
             self.assertEqual(len(self.call("refresh")["rows"]),1)
+
+    def test_one_off_export_does_not_modify_saved_settings(self):
+        self.call("save")
+        self.assertFalse(self.call("collect")["failed"])
+        one_off_dir = self.home / "oneoff"
+        payload = json.dumps(dict(
+            mode="export",
+            config=self.config,
+            oneOff=dict(formats=["csv"], output=str(one_off_dir)),
+        ))
+        with patch.object(sys, "stdin", io.StringIO(payload)):
+            res = ui.main()
+        self.assertFalse(res["failed"])
+        self.assertTrue((one_off_dir / "Recaps.csv").exists())
+        saved = self.call("refresh")["config"]
+        self.assertEqual(saved["formats"], ["jsonl"])
+        self.assertEqual(saved["output"], "")
+
+    def test_stale_alerts_can_be_disabled(self):
+        self.config.update(staleAlerts=False)
+        self.call("save")
+        ui.write(self.state / "status.json", dict(stale=True))
+        self.assertFalse(self.call("refresh")["stale"])
+        self.config.update(staleAlerts=True)
+        self.call("save")
+        self.assertTrue(self.call("refresh")["stale"])
+
+    def test_doctor_checks_configured_source(self):
+        self.call("save")
+        res = self.call("doctor")
+        doc = json.loads(res["message"])
+        self.assertEqual(doc["source_access"], "ok")

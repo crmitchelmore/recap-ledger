@@ -41,6 +41,14 @@ final class NotionTests: XCTestCase {
     XCTAssertFalse(text.contains("refresh_token"))
   }
 
+  func testSettingsDecodesLegacyPayloadWithoutStaleAlerts() throws {
+    let legacy = #"{"interval":180,"enabled":true,"formats":["markdown"]}"#
+    let decoded = try JSONDecoder().decode(Settings.self, from: Data(legacy.utf8))
+    XCTAssertEqual(decoded.interval, 180)
+    XCTAssertEqual(decoded.staleAlerts, true)
+    XCTAssertEqual(decoded.formats, ["markdown"])
+  }
+
   func testIntervalAndExportSummaries() {
     XCTAssertEqual(Settings.describeInterval(15), "Every 15 min")
     XCTAssertEqual(Settings.describeInterval(60), "Every hour")
@@ -84,5 +92,32 @@ final class NotionTests: XCTestCase {
     XCTAssertEqual(parsed.statusOK, true)
     XCTAssertTrue(parsed.entries.contains(where: { $0.label == "Captures" && $0.value == "9" }))
     XCTAssertTrue(parsed.entries.contains(where: { $0.label == "Issues" && $0.value == "None" }))
+  }
+
+  func testDiagnosticsSummaryTranslatesDoctorJSON() {
+    let fdaMissing = """
+      {"ok":false,"python":"3.14.8","sqlite":"3.54.1","london_tz":true,"tls_ca_available":true,"source_access":"full_disk_access_required","state_exists":true,"state_private":true,"archive_exists":true,"archive_version":5,"archive_zone":"Europe/London","integrity":"ok","interrupted_write":false,"blocked":0,"issues":["Grant Full Disk Access"]}
+      """
+    let parsed = DiagnosticsSummary.parse(fdaMissing)
+    XCTAssertFalse(parsed.overallOK)
+    XCTAssertEqual(parsed.headline, "1 check needs attention")
+    XCTAssertEqual(parsed.checks.first?.action, .openFullDiskAccess)
+    XCTAssertEqual(parsed.checks.first?.status, .warning)
+    XCTAssertTrue(parsed.checks.contains(where: { $0.id == "archive" && $0.status == .ok }))
+  }
+
+  func testPermissionsProbeHandlesTempFolderAndMissingPath() throws {
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "recap-perm-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+
+    XCTAssertEqual(MacPermissions.probeCustomSource(path: tmp.path), .accessibleNoStore)
+    let storeFile = tmp.appendingPathComponent(MacPermissions.storeFilename)
+    try Data("SQLite format 3\0".utf8).write(to: storeFile)
+    XCTAssertEqual(MacPermissions.probeCustomSource(path: tmp.path), .ready(storeCount: 1))
+    XCTAssertEqual(
+      MacPermissions.probeCustomSource(path: tmp.appendingPathComponent("missing").path),
+      .notFound)
   }
 }

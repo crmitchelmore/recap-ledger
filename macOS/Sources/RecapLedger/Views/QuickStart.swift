@@ -15,8 +15,8 @@ struct QuickStart: View {
       "Decide whether Recap Ledger collects on a schedule or only when you run it manually."
     ),
     (
-      .destinations, "Exports & Sync",
-      "Optionally enable local file formats or Notion to export automatically after collection."
+      .destinations, "Auto-Export",
+      "Optionally enable Notion or local file formats to export automatically after collection."
     ),
   ]
 

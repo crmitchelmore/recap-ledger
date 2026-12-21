@@ -15,8 +15,8 @@ from recap_ledger.private_io import Problem, private_dir, private_file, staged, 
 
 STATE = recaps.STATE
 DEFAULTS = dict(interval=360, enabled=False, formats=[], source="", output="", parent="",
-                verify=True, stale=48, topics=True, timing=True, context=False, notion=False,
-                zone="Europe/London", lockWait=5, credential="")
+                verify=True, stale=48, staleAlerts=True, topics=True, timing=True, context=False,
+                notion=False, zone="Europe/London", lockWait=5, credential="")
 
 
 def read(path, default):
@@ -113,7 +113,8 @@ def main():
         rows = library(STATE, cfg["topics"])
         return dict(config=cfg, rows=rows, managed=managed,
                     checked=service.get("checked") or report.get("checked"),
-                    latest=report.get("latest"), stale=report.get("stale", False),
+                    latest=report.get("latest"),
+                    stale=bool(report.get("stale", False) and cfg["staleAlerts"]),
                     issue=service.get("error") or report.get("error"),
                     nextRun=service.get("next"), destination=service.get("destination"),
                     backup=service.get("backup"), version=recaps.VERSION)
@@ -127,13 +128,17 @@ def main():
             if not (STATE/"archive.sqlite3").exists():
                 args += ["--zone", cfg["zone"]]
         elif mode in ("preview", "export", "verify"):
-            args = cli(dict(cfg, source="", output=(cfg["output"] or str(STATE/"files")) if managed else cfg["output"]), direct=not managed) + ["--export-only"]
+            one_off = request.get("oneOff")
+            run_cfg = settings(one_off, managed) if isinstance(one_off, dict) else cfg
+            args = cli(dict(run_cfg, source="", output=(run_cfg["output"] or str(STATE/"files")) if managed else run_cfg["output"]), direct=not managed) + ["--export-only"]
             if mode == "preview":
                 args += ["--dry-run"]
-            if mode == "verify" and cfg["notion"] and "--verify" not in args:
+            if mode == "verify" and run_cfg["notion"] and "--verify" not in args:
                 args += ["--verify"]
         elif mode in ("check", "doctor", "stats", "compact"):
             args = ["--"+mode]
+            if mode == "doctor" and cfg["source"]:
+                args += ["--source", cfg["source"]]
         elif mode == "backup":
             args = ["--backup", str(STATE.parent/"Recap Ledger Backups"/("ledger-"+str(time.time_ns())+".sqlite3"))]
         elif mode == "rezone" and not managed:
@@ -144,9 +149,10 @@ def main():
         from contextlib import redirect_stdout, redirect_stderr
         buf = io.StringIO()
         # A revoked or changed app binding must never fall back to an unrelated CLI token.
-        bound = cfg["notion"] and cfg["credential"] and not managed
+        active_cfg = settings(request["oneOff"], managed) if mode in ("preview", "export", "verify") and isinstance(request.get("oneOff"), dict) else cfg
+        bound = active_cfg["notion"] and active_cfg["credential"] and not managed
         grant = None
-        if bound and request.get("config", {}).get("credential") == cfg["credential"]:
+        if bound and request.get("config", {}).get("credential") == active_cfg["credential"]:
             grant = request.get("accessToken")
         with redirect_stdout(buf), redirect_stderr(buf), notion.desktop_token(grant if bound else None, bool(bound)):
             code = recaps.main(args)

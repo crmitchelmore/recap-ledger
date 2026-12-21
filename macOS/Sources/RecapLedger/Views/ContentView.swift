@@ -1,28 +1,34 @@
+import AppKit
 import SwiftUI
 
 struct ContentView: View {
   @EnvironmentObject var store: Library
+
+  private let ingestionSections: [NavSection] = [.source, .schedule]
+  private let organiseSections: [NavSection] = [.library, .digests, .review, .maintenance]
+  private let exportSections: [NavSection] = [.destinations, .manualExport]
+
   var body: some View {
     NavigationSplitView {
       List(selection: $store.selected) {
         Section("1. Ingestion") {
-          sidebarRow(.source)
-          sidebarRow(.schedule)
+          ForEach(ingestionSections) { section in
+            sidebarRow(section)
+          }
         }
         Section("2. Organise & Manage") {
-          sidebarRow(.library)
-            .badge(store.snapshot.rows.count)
-          sidebarRow(.digests)
-          sidebarRow(.review)
-            .badge(store.totalFollowUps)
-          sidebarRow(.maintenance)
+          ForEach(organiseSections) { section in
+            sidebarRow(section)
+          }
         }
         Section("3. Export & Sync") {
-          sidebarRow(.destinations)
-            .badge(store.snapshot.config.activeExportCount)
+          ForEach(exportSections) { section in
+            sidebarRow(section)
+          }
         }
       }
-      .navigationSplitViewColumnWidth(min: 205, ideal: 224, max: 260)
+      .listStyle(.sidebar)
+      .navigationSplitViewColumnWidth(min: 210, ideal: 228, max: 265)
       .safeAreaInset(edge: .bottom) {
         VStack(alignment: .leading, spacing: 8) {
           Divider()
@@ -84,12 +90,17 @@ struct ContentView: View {
           .background((isIssue ? Color.orange : Color.accentColor).opacity(0.10))
           Divider()
         }
-        switch store.selected ?? .library {
-        case .library: CaptureList()
-        case .review: ReviewView()
-        case .digests: DigestView()
-        default: SetupView()
+
+        Group {
+          switch store.selected ?? .library {
+          case .library: CaptureList()
+          case .review: ReviewView()
+          case .digests: DigestView()
+          default: SetupView()
+          }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
         if store.dirty {
           Divider()
           HStack(spacing: 12) {
@@ -98,7 +109,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 2) {
               Text("Unsaved configuration changes")
                 .font(.callout.weight(.medium))
-              Text("Save changes before running collection or exports.")
+              Text("Save changes before running collection or scheduled exports.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
@@ -126,50 +137,236 @@ struct ContentView: View {
             store.draft = Settings()
             store.selectedCaptureID = nil
             store.clearFilters()
+            store.refreshPermissions()
             store.run()
           }
         } else {
-          Button("Refresh", systemImage: "arrow.clockwise") { store.run() }
-            .disabled(store.busy)
-            .help("Reload archive and status from disk")
+          Button("Refresh", systemImage: "arrow.clockwise") {
+            store.refreshPermissions()
+            store.run()
+          }
+          .disabled(store.busy)
+          .help("Reload archive, permissions, and status from disk")
           Button("Collect Now", systemImage: "arrow.down.circle") { store.run("collect") }
             .labelStyle(.titleAndIcon)
             .disabled(store.busy || store.dirty)
             .help(
               store.dirty
                 ? "Save your changes before collecting"
-                : "Ingest new Siri recaps and update enabled exports")
+                : "Ingest new Siri recaps and run enabled Auto-Export destinations")
         }
       }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) {
+      _ in
+      store.refreshPermissions()
+    }
+    .onChange(of: store.draft.source) { _, _ in
+      store.refreshPermissions()
     }
     .sheet(item: $store.focus) { item in CaptureDetail(item: item).id(item.id) }
     .sheet(isPresented: $store.showQuickStart) { QuickStart() }
     .sheet(
       isPresented: Binding(get: { !store.report.isEmpty }, set: { if !$0 { store.report = "" } })
     ) {
-      ActivityReportView(title: store.reportTitle, raw: store.report) {
-        store.report = ""
+      if store.reportMode == "doctor" {
+        DiagnosticsView(
+          raw: store.report,
+          permissions: store.permissions,
+          onRerun: {
+            store.refreshPermissions()
+            store.run("doctor")
+          },
+          onClose: { store.report = "" }
+        )
+      } else {
+        ActivityReportView(title: store.reportTitle, raw: store.report) {
+          store.report = ""
+        }
       }
     }
   }
 
   private func sidebarRow(_ section: NavSection) -> some View {
-    Label(section.title, systemImage: section.icon).tag(section)
+    let badgeCount = count(for: section)
+    let needsPermission = section == .source && store.permissions.needsAttention
+    return HStack(spacing: 6) {
+      Label(section.title, systemImage: section.icon)
+        .lineLimit(1)
+      Spacer(minLength: 4)
+      if needsPermission {
+        Image(systemName: "exclamationmark.circle.fill")
+          .font(.caption)
+          .foregroundStyle(.orange)
+          .help("Full Disk Access is required to read Siri Recaps")
+      } else if let badgeCount, badgeCount > 0 {
+        Text("\(badgeCount)")
+          .font(.caption.monospacedDigit())
+          .foregroundStyle(.secondary)
+          .fixedSize()
+      }
+    }
+    .contentShape(Rectangle())
+    .tag(section)
+  }
+
+  private func count(for section: NavSection) -> Int? {
+    switch section {
+    case .library: return store.snapshot.rows.count
+    case .review: return store.totalFollowUps
+    case .destinations: return store.snapshot.config.activeExportCount
+    default: return nil
+    }
   }
 
   private var statusColor: Color {
     if store.demo { return .blue }
-    if store.snapshot.issue != nil { return .red }
+    if store.snapshot.issue != nil || store.permissions.needsAttention { return .orange }
     if store.snapshot.stale { return .orange }
     return store.snapshot.config.enabled ? .green : .secondary
   }
 
   private var scheduleStatusLine: String {
     if store.demo { return "No live connections" }
-    if store.snapshot.stale { return "Source is stale — check Ingestion" }
+    if store.permissions.needsAttention { return "Permission needed — see Source" }
+    if store.snapshot.stale { return "No recent recaps — check Source" }
     return store.snapshot.config.enabled
       ? store.snapshot.config.intervalDescription
       : "Manual collection"
+  }
+}
+
+struct DiagnosticsView: View {
+  let raw: String
+  let permissions: PermissionSnapshot
+  let onRerun: () -> Void
+  let onClose: () -> Void
+  @State private var showDetails = false
+  @State private var copied = false
+
+  var body: some View {
+    let summary = DiagnosticsSummary.parse(raw, permissions: permissions)
+    VStack(alignment: .leading, spacing: 18) {
+      // Minimal calm hero header
+      HStack(spacing: 12) {
+        Image(
+          systemName: summary.overallOK
+            ? "checkmark.shield.fill" : "exclamationmark.shield.fill"
+        )
+        .font(.system(size: 30))
+        .foregroundStyle(summary.overallOK ? Color.green : Color.orange)
+
+        VStack(alignment: .leading, spacing: 2) {
+          Text(summary.headline)
+            .font(.title3.bold())
+          Text(summary.subtitle)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+        Spacer()
+      }
+
+      // Clean minimal check rows
+      if !summary.checks.isEmpty {
+        VStack(spacing: 0) {
+          ForEach(Array(summary.checks.enumerated()), id: \.element.id) { idx, check in
+            HStack(alignment: .center, spacing: 12) {
+              Image(systemName: icon(for: check.status))
+                .font(.body)
+                .foregroundStyle(color(for: check.status))
+                .frame(width: 18)
+
+              VStack(alignment: .leading, spacing: 2) {
+                Text(check.title)
+                  .font(.callout.weight(.medium))
+                Text(check.detail)
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+              }
+
+              Spacer(minLength: 8)
+
+              if check.action == .openFullDiskAccess {
+                Button("Open Settings…") {
+                  MacPermissions.openFullDiskAccessSettings()
+                }
+                .controlSize(.small)
+              }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            if idx < summary.checks.count - 1 {
+              Divider().padding(.leading, 44)
+            }
+          }
+        }
+        .background(Color(nsColor: .controlBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+          RoundedRectangle(cornerRadius: 10)
+            .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+      }
+
+      // Technical details hidden by default for minimal UX
+      DisclosureGroup("Technical details", isExpanded: $showDetails) {
+        VStack(alignment: .leading, spacing: 8) {
+          ScrollView {
+            Text(summary.prettyJSON)
+              .font(.caption.monospaced())
+              .textSelection(.enabled)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(10)
+          }
+          .frame(maxHeight: 140)
+          .background(Color(nsColor: .controlBackgroundColor))
+          .clipShape(RoundedRectangle(cornerRadius: 6))
+
+          Button {
+            RecapFormat.copy(summary.prettyJSON)
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copied = false }
+          } label: {
+            Label(
+              copied ? "Copied" : "Copy Raw Output",
+              systemImage: copied ? "checkmark" : "doc.on.doc")
+              .font(.caption)
+          }
+          .controlSize(.small)
+        }
+        .padding(.top, 6)
+      }
+      .font(.callout)
+      .foregroundStyle(.secondary)
+
+      Spacer(minLength: 0)
+
+      HStack {
+        Button("Re-run") { onRerun() }
+        Spacer()
+        Button("Done") { onClose() }
+          .buttonStyle(.borderedProminent)
+          .keyboardShortcut(.defaultAction)
+      }
+    }
+    .padding(22)
+    .frame(minWidth: 520, maxWidth: 520, minHeight: 350)
+  }
+
+  private func icon(for status: DiagnosticStatus) -> String {
+    switch status {
+    case .ok: return "checkmark.circle.fill"
+    case .warning: return "exclamationmark.triangle.fill"
+    case .neutral: return "info.circle"
+    }
+  }
+
+  private func color(for status: DiagnosticStatus) -> Color {
+    switch status {
+    case .ok: return .green
+    case .warning: return .orange
+    case .neutral: return .secondary
+    }
   }
 }
 
@@ -194,7 +391,7 @@ struct ActivityReportView: View {
             .foregroundStyle(Color.accentColor)
         }
         VStack(alignment: .leading, spacing: 2) {
-          Text(title).font(.title2.bold())
+          Text(title).font(.title3.bold())
           if let ok = parsed.statusOK {
             Text(ok ? "Completed without issues" : "Needs attention — review details below")
               .font(.callout)
@@ -242,7 +439,7 @@ struct ActivityReportView: View {
           }
 
           if !parsed.entries.isEmpty {
-            DisclosureGroup("Raw output", isExpanded: $showRaw) {
+            DisclosureGroup("Technical details", isExpanded: $showRaw) {
               Text(parsed.prettyJSON)
                 .font(.caption.monospaced())
                 .textSelection(.enabled)
@@ -264,14 +461,15 @@ struct ActivityReportView: View {
           copied = true
           DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copied = false }
         } label: {
-          Label(copied ? "Copied" : "Copy Report", systemImage: copied ? "checkmark" : "doc.on.doc")
+          Label(copied ? "Copied" : "Copy Output", systemImage: copied ? "checkmark" : "doc.on.doc")
         }
         Spacer()
         Button("Done") { onClose() }
+          .buttonStyle(.borderedProminent)
           .keyboardShortcut(.defaultAction)
       }
     }
     .padding(22)
-    .frame(width: 560, height: 420)
+    .frame(width: 540, height: 400)
   }
 }

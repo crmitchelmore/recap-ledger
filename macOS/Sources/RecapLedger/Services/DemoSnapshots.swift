@@ -11,7 +11,7 @@ import SwiftUI
     let folder = URL(fileURLWithPath: args[i + 1], isDirectory: true)
     Task { @MainActor in
       let sections: [NavSection] = [
-        .library, .schedule, .destinations, .digests, .review, .source, .maintenance,
+        .library, .schedule, .destinations, .manualExport, .digests, .review, .source, .maintenance,
       ]
       for section in sections {
         let example = Library()

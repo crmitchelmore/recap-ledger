@@ -9,8 +9,9 @@ enum NavSection: String, CaseIterable, Identifiable, Hashable {
   case review = "Review"
   case maintenance = "Maintenance"
   case destinations = "Destinations"
+  case manualExport = "ManualExport"
 
-  var id: String { rawValue }
+  var id: Self { self }
 
   var title: String {
     switch self {
@@ -20,7 +21,8 @@ enum NavSection: String, CaseIterable, Identifiable, Hashable {
     case .digests: return "Digests"
     case .review: return "Follow-ups"
     case .maintenance: return "Archive & Health"
-    case .destinations: return "Exports & Sync"
+    case .destinations: return "Auto-Export"
+    case .manualExport: return "One-Off Export"
     }
   }
 
@@ -32,16 +34,17 @@ enum NavSection: String, CaseIterable, Identifiable, Hashable {
     case .digests: return "calendar"
     case .review: return "checklist"
     case .maintenance: return "externaldrive"
-    case .destinations: return "arrow.up.forward.square"
+    case .destinations: return "arrow.triangle.2.circlepath"
+    case .manualExport: return "square.and.arrow.up"
     }
   }
 
   var subtitle: String {
     switch self {
     case .source:
-      return "Connect the local Siri store, check permissions, and choose what metadata to retain."
+      return "Check macOS permissions, connect the local Siri store, and choose metadata privacy."
     case .schedule:
-      return "Keep your archive current automatically and trigger enabled exports on every run."
+      return "Keep your archive current automatically and trigger Auto-Export on every run."
     case .library:
       return "Browse, search, filter by topic, and copy notes from your archived recaps."
     case .digests:
@@ -51,7 +54,9 @@ enum NavSection: String, CaseIterable, Identifiable, Hashable {
     case .maintenance:
       return "Manage archive time zone, verified backups, integrity checks, and storage."
     case .destinations:
-      return "Configure local file formats and Notion sync for automatic or on-demand exports."
+      return "Destinations here update automatically on every scheduled or manual collection."
+    case .manualExport:
+      return "Run an immediate export or preview without changing your Auto-Export schedule."
     }
   }
 
@@ -105,10 +110,56 @@ struct ExportFormatInfo: Identifiable {
 
 struct Settings: Codable, Equatable {
   var interval = 360, stale = 48, lockWait = 5
-  var enabled = false, verify = true, topics = true, timing = true, context = false, notion = false
+  var enabled = false, verify = true, staleAlerts = true, topics = true, timing = true,
+    context = false, notion = false
   var source = "", output = "", parent = "", zone = "Europe/London"
   var formats: [String] = []
   var credential = ""
+
+  init(
+    interval: Int = 360, stale: Int = 48, lockWait: Int = 5,
+    enabled: Bool = false, verify: Bool = true, staleAlerts: Bool = true,
+    topics: Bool = true, timing: Bool = true, context: Bool = false, notion: Bool = false,
+    source: String = "", output: String = "", parent: String = "", zone: String = "Europe/London",
+    formats: [String] = [], credential: String = ""
+  ) {
+    self.interval = interval
+    self.stale = stale
+    self.lockWait = lockWait
+    self.enabled = enabled
+    self.verify = verify
+    self.staleAlerts = staleAlerts
+    self.topics = topics
+    self.timing = timing
+    self.context = context
+    self.notion = notion
+    self.source = source
+    self.output = output
+    self.parent = parent
+    self.zone = zone
+    self.formats = formats
+    self.credential = credential
+  }
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    interval = try c.decodeIfPresent(Int.self, forKey: .interval) ?? 360
+    stale = try c.decodeIfPresent(Int.self, forKey: .stale) ?? 48
+    lockWait = try c.decodeIfPresent(Int.self, forKey: .lockWait) ?? 5
+    enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+    verify = try c.decodeIfPresent(Bool.self, forKey: .verify) ?? true
+    staleAlerts = try c.decodeIfPresent(Bool.self, forKey: .staleAlerts) ?? true
+    topics = try c.decodeIfPresent(Bool.self, forKey: .topics) ?? true
+    timing = try c.decodeIfPresent(Bool.self, forKey: .timing) ?? true
+    context = try c.decodeIfPresent(Bool.self, forKey: .context) ?? false
+    notion = try c.decodeIfPresent(Bool.self, forKey: .notion) ?? false
+    source = try c.decodeIfPresent(String.self, forKey: .source) ?? ""
+    output = try c.decodeIfPresent(String.self, forKey: .output) ?? ""
+    parent = try c.decodeIfPresent(String.self, forKey: .parent) ?? ""
+    zone = try c.decodeIfPresent(String.self, forKey: .zone) ?? "Europe/London"
+    formats = try c.decodeIfPresent([String].self, forKey: .formats) ?? []
+    credential = try c.decodeIfPresent(String.self, forKey: .credential) ?? ""
+  }
 
   var intervalDescription: String {
     Self.describeInterval(interval)
@@ -121,6 +172,16 @@ struct Settings: Codable, Equatable {
     if minutes == 1 { return "Every minute" }
     return "Every \(minutes) min"
   }
+
+  static let stalePresets: [(hours: Int, label: String)] = [
+    (24, "24 hours"), (48, "2 days"), (72, "3 days"),
+    (168, "1 week"), (336, "2 weeks"), (720, "30 days"),
+  ]
+
+  static let lockWaitPresets: [(seconds: Int, label: String)] = [
+    (5, "5 seconds"), (10, "10 seconds"), (15, "15 seconds"),
+    (30, "30 seconds"), (60, "60 seconds"),
+  ]
 
   var activeExportCount: Int {
     formats.count + (notion ? 1 : 0)
@@ -225,7 +286,9 @@ struct Capture: Codable, Identifiable, Hashable {
     var out = ["# \(title)", ""]
     out.append("**Date:** \(RecapFormat.dayLabel(day)) at \(time) (\(minutes) min)")
     if !tags.isEmpty {
-      out.append("**Topics:** " + tags.map { "#\($0.replacingOccurrences(of: " ", with: "-"))" }.joined(separator: " "))
+      out.append(
+        "**Topics:** "
+          + tags.map { "#\($0.replacingOccurrences(of: " ", with: "-"))" }.joined(separator: " "))
     }
     out.append("")
     out.append(summary)
@@ -347,7 +410,8 @@ enum RecapFormat {
     startFmt.locale = Locale(identifier: "en_GB")
     let endFmt = DateFormatter()
     endFmt.locale = Locale(identifier: "en_GB")
-    let sameMonth = f.calendar.component(.month, from: start) == f.calendar.component(.month, from: end)
+    let sameMonth =
+      f.calendar.component(.month, from: start) == f.calendar.component(.month, from: end)
     startFmt.dateFormat = sameMonth ? "d" : "d MMM"
     endFmt.dateFormat = "d MMM yyyy"
     return "\(startFmt.string(from: start))–\(endFmt.string(from: end))"
@@ -389,6 +453,222 @@ enum RecapFormat {
     let pb = NSPasteboard.general
     pb.clearContents()
     pb.setString(text, forType: .string)
+  }
+}
+
+enum DiagnosticStatus: Equatable {
+  case ok
+  case warning
+  case neutral
+}
+
+enum DiagnosticAction: Equatable {
+  case openFullDiskAccess
+}
+
+struct DiagnosticCheck: Identifiable, Equatable {
+  let id: String
+  let title: String
+  let detail: String
+  let status: DiagnosticStatus
+  var action: DiagnosticAction? = nil
+}
+
+struct DiagnosticsSummary: Equatable {
+  let overallOK: Bool
+  let headline: String
+  let subtitle: String
+  let checks: [DiagnosticCheck]
+  let issues: [String]
+  let prettyJSON: String
+
+  static func parse(_ raw: String, permissions: PermissionSnapshot? = nil) -> DiagnosticsSummary {
+    guard let data = raw.data(using: .utf8),
+      let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    else {
+      return DiagnosticsSummary(
+        overallOK: false,
+        headline: "Diagnostics could not be parsed",
+        subtitle: raw.isEmpty ? "No output returned." : raw,
+        checks: [],
+        issues: raw.isEmpty ? [] : [raw],
+        prettyJSON: raw
+      )
+    }
+    let prettyData = try? JSONSerialization.data(
+      withJSONObject: dict, options: [.prettyPrinted, .sortedKeys])
+    let pretty = prettyData.map { String(decoding: $0, as: UTF8.self) } ?? raw
+
+    var checks: [DiagnosticCheck] = []
+
+    // 1. Source & Full Disk Access
+    let sourceAccess = dict["source_access"] as? String ?? "unknown"
+    switch sourceAccess {
+    case "ok":
+      checks.append(
+        DiagnosticCheck(
+          id: "source",
+          title: "Full Disk Access & Source",
+          detail: "Granted — Siri Recaps source folder is accessible.",
+          status: .ok
+        ))
+    case "full_disk_access_required":
+      checks.append(
+        DiagnosticCheck(
+          id: "source",
+          title: "Full Disk Access",
+          detail: "Not granted — enable Full Disk Access for Recap Ledger in System Settings.",
+          status: .warning,
+          action: .openFullDiskAccess
+        ))
+    case "denied":
+      checks.append(
+        DiagnosticCheck(
+          id: "source",
+          title: "Source Folder Access",
+          detail: "Permission denied when opening the configured source folder.",
+          status: .warning,
+          action: .openFullDiskAccess
+        ))
+    case "missing":
+      let fdaOK = permissions?.fullDiskAccess == .granted
+      checks.append(
+        DiagnosticCheck(
+          id: "source",
+          title: "Siri Recaps Source",
+          detail: fdaOK
+            ? "Full Disk Access is granted, but no Siri Recaps folder exists on this Mac yet."
+            : "Siri Recaps folder was not found on this Mac yet.",
+          status: .neutral
+        ))
+    default:
+      checks.append(
+        DiagnosticCheck(
+          id: "source",
+          title: "Siri Recaps Source",
+          detail: "Could not inspect the source folder.",
+          status: .warning
+        ))
+    }
+
+    // 2. Local Archive
+    let stateExists = dict["state_exists"] as? Bool ?? false
+    let statePrivate = dict["state_private"] as? Bool ?? false
+    let archiveExists = dict["archive_exists"] as? Bool ?? false
+    let interrupted = dict["interrupted_write"] as? Bool ?? false
+    let integrity = dict["integrity"] as? String
+    let zone = dict["archive_zone"] as? String
+    let version = dict["archive_version"] as? Int
+    let blocked = dict["blocked"] as? Int ?? 0
+
+    if interrupted {
+      checks.append(
+        DiagnosticCheck(
+          id: "archive",
+          title: "Local Archive",
+          detail: "An earlier write was interrupted. Run Collect Now to recover cleanly.",
+          status: .warning
+        ))
+    } else if !stateExists {
+      checks.append(
+        DiagnosticCheck(
+          id: "archive",
+          title: "Local Archive",
+          detail: "Not initialised yet — will be created privately on your first collection.",
+          status: .neutral
+        ))
+    } else if !statePrivate {
+      checks.append(
+        DiagnosticCheck(
+          id: "archive",
+          title: "Local Archive",
+          detail: "Archive folder permissions need repair (must be private to your user).",
+          status: .warning
+        ))
+    } else if !archiveExists {
+      checks.append(
+        DiagnosticCheck(
+          id: "archive",
+          title: "Local Archive",
+          detail: "Private folder ready — archive will initialise on first collection.",
+          status: .ok
+        ))
+    } else if integrity == "ok" && blocked == 0 {
+      var parts = ["Healthy"]
+      if let zone, !zone.isEmpty { parts.append(zone) }
+      if let version { parts.append("schema v\(version)") }
+      checks.append(
+        DiagnosticCheck(
+          id: "archive",
+          title: "Local Archive",
+          detail: parts.joined(separator: " · "),
+          status: .ok
+        ))
+    } else if blocked > 0 {
+      checks.append(
+        DiagnosticCheck(
+          id: "archive",
+          title: "Local Archive",
+          detail: "\(blocked) unsupported capture(s) paused export until the next clean collection.",
+          status: .warning
+        ))
+    } else {
+      checks.append(
+        DiagnosticCheck(
+          id: "archive",
+          title: "Local Archive",
+          detail: "Integrity check reported an issue. Back up before repairing.",
+          status: .warning
+        ))
+    }
+
+    // 3. Runtime & Time Zones
+    let py = dict["python"] as? String ?? "?"
+    let sql = dict["sqlite"] as? String ?? "?"
+    let tzOK = dict["london_tz"] as? Bool ?? true
+    checks.append(
+      DiagnosticCheck(
+        id: "runtime",
+        title: "Runtime & Time Zones",
+        detail: tzOK
+          ? "Python \(py) · SQLite \(sql) · System time zones ready"
+          : "Python \(py) · SQLite \(sql) · System time zone data unavailable",
+        status: tzOK ? .ok : .warning
+      ))
+
+    // 4. TLS Certificates (for optional Notion sync)
+    let tlsOK = dict["tls_ca_available"] as? Bool ?? true
+    checks.append(
+      DiagnosticCheck(
+        id: "tls",
+        title: "Network Certificates",
+        detail: tlsOK
+          ? "System TLS certificates available for optional Notion sync."
+          : "System CA certificates not found — Notion sync will fail until certificates are installed.",
+        status: tlsOK ? .ok : .warning
+      ))
+
+    let issues = (dict["issues"] as? [String]) ?? []
+    let warningCount = checks.filter { $0.status == .warning }.count
+    let overallOK = (dict["ok"] as? Bool ?? (warningCount == 0)) && warningCount == 0
+
+    let headline =
+      overallOK
+      ? "Everything looks good"
+      : (warningCount == 1 ? "1 check needs attention" : "\(max(warningCount, issues.count)) checks need attention")
+    let subtitle =
+      overallOK
+      ? "Recap Ledger is ready to collect and archive Siri Recaps on this Mac."
+      : "Review the highlighted item below, then re-run Diagnostics."
+
+    return DiagnosticsSummary(
+      overallOK: overallOK,
+      headline: headline,
+      subtitle: subtitle,
+      checks: checks,
+      issues: issues,
+      prettyJSON: pretty
+    )
   }
 }
 
@@ -445,9 +725,10 @@ enum ReportParser {
         entries.append(
           ReportEntry(id: key, label: label, value: boolVal ? "Yes" : "No", isIssue: false))
       } else if let num = val as? NSNumber {
-        if key == "bytes" {
+        if key == "bytes" || key == "before_bytes" || key == "after_bytes" {
           let fmt = ByteCountFormatter.string(fromByteCount: num.int64Value, countStyle: .file)
-          entries.append(ReportEntry(id: key, label: "Size", value: fmt, isIssue: false))
+          let friendly = key == "bytes" ? "Size" : label.replacingOccurrences(of: " Bytes", with: "")
+          entries.append(ReportEntry(id: key, label: friendly, value: fmt, isIssue: false))
         } else {
           entries.append(ReportEntry(id: key, label: label, value: num.stringValue, isIssue: false))
         }

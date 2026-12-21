@@ -18,27 +18,30 @@ The demo uses nine fictional captures, has no live destinations and does not tou
 
 The sidebar mirrors the lifecycle of your recaps:
 
-1. **Ingestion** (**Source & Privacy**, **Auto-Collect**) — connect this Mac’s local Siri store, check Full Disk Access and diagnostics, choose metadata privacy options, and configure automatic background collection.
+1. **Ingestion** (**Source & Privacy**, **Auto-Collect**) — view live macOS Full Disk Access and Siri store status, run clean minimal diagnostics, choose metadata privacy options, and configure automatic background collection and optional safeguards.
 2. **Organise & Manage** (**Library**, **Digests**, **Follow-ups**, **Archive & Health**) — search, filter by topic or month, read recaps inline with one-click Markdown/summary copy, browse weekly or monthly digests, collect follow-up checklists, and manage time zone, backups, and archive integrity.
-3. **Export & Sync** (**Exports & Sync**) — configure local file formats and Notion monthly sync. Enabled destinations update automatically on every scheduled or manual collection, and can be previewed or run on demand at any time.
+3. **Export & Sync** (**Auto-Export**, **One-Off Export**) — configure destinations (Notion monthly sync and local file formats) that update automatically with your schedule, or run an immediate manual one-off export in any format without changing your saved schedule.
 
 ## First collection
 
 1. On the empty Library screen choose **Start Guided Setup** (or **Guided Setup…** from the sidebar footer at any time). Check your Apple Account, Siri settings, and Full Disk Access first. The app never asks for an Apple password.
 2. Under **Source & Privacy**, leave the source on automatic discovery or select a physical `AgentSessionKit` folder. Use **Run Diagnostics** to check for access problems. Turn off topic collection if you prefer. Raw context is off by default and can contain sensitive location and playback history.
 3. Under **Auto-Collect**, choose a collection interval or leave it off to run manually. When enabled, scheduled runs collect new recaps and automatically update any enabled export destinations. On a standalone Mac, **Open Recap Ledger at login** keeps the menu bar icon active across restarts. Do not also run a LaunchAgent for the same archive.
-4. Under **Exports & Sync**, optionally pick file formats (or a quick preset like **Obsidian / Notes**) and a private folder, or connect Notion. Save settings and use **Collect Now** (or **Save & Collect Now** from Guided Setup).
+4. Under **Auto-Export**, optionally connect Notion or pick local file formats (or a quick preset like **Obsidian / Notes**) and a private folder. Save settings and use **Collect Now** (or **Save & Collect Now** from Guided Setup). Use **One-Off Export** whenever you want a quick manual snapshot in another format without altering your schedule.
 
 ![Source and privacy configuration](source.png)
 ![Automatic collection schedule](schedule.png)
 
-## Exports & Auto-Export
+## Auto-Export & One-Off Export
 
 Local files are optional. The default export directory lives inside the archive. To use Obsidian, choose **Markdown / Obsidian** and a private dedicated subfolder of your vault. Existing directories must be owned by your user with mode `0700`. A vault or folder may sync content to other devices. Never change permissions on an entire shared vault just to export.
 
-For Notion, follow the [connection guide](Notion.md). Select **Connect Notion** or supply an integration token, choose your private destination page, enable monthly sync, and save. Use **Preview Changes** before enabling a recurring schedule. **Verify & Sync** can write to Notion. File exports and Notion sync cover the entire archive, including captures outside the current filter.
+For Notion, follow the [connection guide](Notion.md). Select **Connect Notion** or supply an integration token, choose your private destination page, enable monthly sync, and save. Use **One-Off Export** to preview changes or run an immediate export in any format without changing your saved Auto-Export schedule. File exports and Notion sync cover the entire archive, including captures outside the current filter.
 
-![File formats and Notion setup](destinations.png)
+Additional capture sources and export destinations can be implemented via adapters in `recap_ledger/` and added to the app.
+
+![Auto-Export Notion and file setup](destinations.png)
+![Manual one-off export](manualexport.png)
 
 ## Organise, digest and act on recaps
 

@@ -16,10 +16,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
   var body: some Scene {
     Window("Recap Ledger", id: "main") {
       ContentView().environmentObject(library)
-        .frame(minWidth: 900, minHeight: 600)
+        .frame(minWidth: 920, minHeight: 620)
         .onAppear { library.start() }
     }
-    .defaultSize(width: 1120, height: 720)
+    .defaultSize(width: 1120, height: 740)
     .commands {
       CommandMenu("Recaps") {
         Button("Collect Now") { library.run("collect") }
@@ -29,6 +29,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
           .keyboardShortcut("s")
           .disabled(!library.dirty)
         Divider()
+        Button("Run Diagnostics") { library.run("doctor") }
+          .disabled(library.busy)
         Button("Guided Setup…") { library.showQuickStart = true }
           .disabled(library.demo)
       }
@@ -58,8 +60,13 @@ final class Delegate: NSObject, NSApplicationDelegate {
         openWindow(id: "main")
         NSApp.activate(ignoringOtherApps: true)
       }
-      Button("Exports & Sync") {
+      Button("Auto-Export") {
         library.selected = .destinations
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
+      }
+      Button("One-Off Export") {
+        library.selected = .manualExport
         openWindow(id: "main")
         NSApp.activate(ignoringOtherApps: true)
       }
