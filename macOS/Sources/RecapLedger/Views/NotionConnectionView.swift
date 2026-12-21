@@ -105,21 +105,35 @@ struct NotionConnectionView: View {
       }
 
       if !connected || login.manual {
-        DisclosureGroup("Or connect with an internal integration token", isExpanded: $manual) {
-          SecureField("Notion integration token", text: $secret)
-            .textFieldStyle(.roundedBorder)
-          HStack {
-            Text("Stored locally in the macOS Login Keychain.")
-              .font(.caption)
-              .foregroundStyle(.secondary)
-            Spacer()
-            Button("Connect with Token") {
-              let value = secret.trimmingCharacters(in: .whitespacesAndNewlines)
-              secret = ""
-              connect(value)
+        DisclosureGroup("Connect with an internal integration token", isExpanded: $manual) {
+          VStack(alignment: .leading, spacing: 8) {
+            Text(
+              "1. Create an internal integration in Notion and copy its secret token. 2. Share your private destination page with that integration, then paste the token below."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            Link(
+              "Open Notion Integrations ↗",
+              destination: URL(string: "https://www.notion.so/profile/integrations")!
+            )
+            .font(.caption)
+            SecureField("Notion integration token (ntn_… or secret_…)", text: $secret)
+              .textFieldStyle(.roundedBorder)
+            HStack {
+              Text("Stored locally in the macOS Login Keychain.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+              Spacer()
+              Button("Connect with Token") {
+                let value = secret.trimmingCharacters(in: .whitespacesAndNewlines)
+                secret = ""
+                connect(value)
+              }
+              .buttonStyle(.borderedProminent)
+              .disabled(secret.isEmpty)
             }
-            .disabled(secret.isEmpty)
           }
+          .padding(.top, 4)
         }
       }
 
@@ -234,7 +248,16 @@ struct NotionConnectionView: View {
   func connect(_ token: String?) {
     login.run {
       let g: NotionGrant
-      if let token { g = NotionGrant(access_token: token) } else { g = try await login.authorize() }
+      if let token {
+        g = NotionGrant(access_token: token)
+      } else {
+        do {
+          g = try await login.authorize()
+        } catch NotionIssue.setup {
+          manual = true
+          throw NotionIssue.setup
+        }
+      }
       let saved = try await NotionAPI.shared.install(g)
       login.apply(saved)
       store.draft.notion = false

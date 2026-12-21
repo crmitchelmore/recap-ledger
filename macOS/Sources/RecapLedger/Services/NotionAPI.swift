@@ -22,7 +22,7 @@ enum NotionIssue: LocalizedError {
   var errorDescription: String? {
     switch self {
     case .setup:
-      return "Browser sign-in is awaiting Notion registration. Use an integration token below."
+      return "One-click browser sign-in isn’t active on this build yet. Connect below using a Notion internal integration token."
     case .invalid: return "Notion returned an unexpected response. Please reconnect."
     case .expired: return "Notion access expired. Reconnect to continue."
     case .access: return "This page is unavailable. Share it with your connection and refresh."

@@ -112,3 +112,12 @@ class DesktopTests(unittest.TestCase):
         res = self.call("doctor")
         doc = json.loads(res["message"])
         self.assertEqual(doc["source_access"], "ok")
+
+    def test_refresh_preserves_library_after_leaving_managed_mode(self):
+        self.call("save")
+        self.assertFalse(self.call("collect")["failed"])
+        # Simulate a desktop.json written under managed worker mode (notion=True, parent="")
+        ui.write(self.state / "desktop.json", dict(ui.DEFAULTS, notion=True, parent="", formats=["markdown"]))
+        refreshed = self.call("refresh")
+        self.assertEqual(len(refreshed["rows"]), 1)
+        self.assertFalse(refreshed["config"]["notion"])

@@ -88,6 +88,19 @@ def library(state, topics):
     return result[::-1]
 
 
+def load_saved_settings(path, managed):
+    raw = read(path, {})
+    if isinstance(raw, dict) and not managed and raw.get("notion"):
+        parent = raw.get("parent")
+        try:
+            if not isinstance(parent, str):
+                raise ValueError
+            UUID(parent.strip())
+        except ValueError:
+            raw = dict(raw, notion=False, parent="", credential="")
+    return settings(raw, managed)
+
+
 def main():
     os.umask(0o077)
     request = json.load(sys.stdin)
@@ -96,7 +109,7 @@ def main():
     service = read(STATE/"service.json", {})
     managed = bool(service)
     cfg_path = STATE/"desktop.json"
-    cfg = settings(read(cfg_path, {}), managed)
+    cfg = load_saved_settings(cfg_path, managed)
     if mode == "disconnect" and not managed:
         cfg.update(notion=False, parent="", credential="")
         write(cfg_path, cfg)
