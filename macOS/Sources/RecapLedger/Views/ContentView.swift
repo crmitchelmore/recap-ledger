@@ -190,8 +190,14 @@ struct ContentView: View {
   private func sidebarRow(_ section: NavSection) -> some View {
     let badgeCount = count(for: section)
     let needsPermission = section == .source && store.permissions.needsAttention
-    return HStack(spacing: 6) {
-      Label(section.title, systemImage: section.icon)
+    let isSelected = store.selected == section
+    return HStack(spacing: 8) {
+      Image(systemName: section.icon)
+        .font(.callout)
+        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+        .frame(width: 18, alignment: .center)
+      Text(section.title)
+        .foregroundStyle(.primary)
         .lineLimit(1)
       Spacer(minLength: 4)
       if needsPermission {
@@ -282,6 +288,7 @@ struct DiagnosticsView: View {
                 Text(check.detail)
                   .font(.caption)
                   .foregroundStyle(.secondary)
+                  .fixedSize(horizontal: false, vertical: true)
               }
 
               Spacer(minLength: 8)

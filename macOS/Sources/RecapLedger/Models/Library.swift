@@ -236,10 +236,86 @@ struct FollowUpItem: Identifiable, Hashable {
   let text: String
 }
 
+struct CaptureSection: Hashable, Identifiable {
+  let id: String
+  let title: String
+  let points: [String]
+}
+
 struct Capture: Codable, Identifiable, Hashable {
   let id, title, summary, local_start: String
   let duration: Double
+  let sections: [CaptureSection]
   let points, tags: [String]
+
+  private enum CodingKeys: String, CodingKey {
+    case id, title, summary, local_start, duration, sections, points, tags
+  }
+
+  init(
+    id: String, title: String, summary: String, local_start: String,
+    duration: Double, sections: [CaptureSection] = [], points: [String], tags: [String]
+  ) {
+    self.id = id
+    self.title = title
+    self.summary = summary
+    self.local_start = local_start
+    self.duration = duration
+    self.sections = sections
+    self.points = points
+    self.tags = tags
+  }
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    id = try c.decode(String.self, forKey: .id)
+    title = try c.decode(String.self, forKey: .title)
+    summary = try c.decode(String.self, forKey: .summary)
+    local_start = try c.decode(String.self, forKey: .local_start)
+    duration = try c.decode(Double.self, forKey: .duration)
+    points = try c.decodeIfPresent([String].self, forKey: .points) ?? []
+    tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+    var parsedSections: [CaptureSection] = []
+    if var outer = try? c.nestedUnkeyedContainer(forKey: .sections) {
+      var idx = 0
+      while !outer.isAtEnd {
+        if var pair = try? outer.nestedUnkeyedContainer(),
+          let heading = try? pair.decode(String.self),
+          let items = try? pair.decode([String].self)
+        {
+          parsedSections.append(CaptureSection(id: "\(id)-sec-\(idx)", title: heading, points: items))
+        }
+        idx += 1
+      }
+    }
+    sections = parsedSections
+  }
+
+  func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encode(id, forKey: .id)
+    try c.encode(title, forKey: .title)
+    try c.encode(summary, forKey: .summary)
+    try c.encode(local_start, forKey: .local_start)
+    try c.encode(duration, forKey: .duration)
+    try c.encode(points, forKey: .points)
+    try c.encode(tags, forKey: .tags)
+  }
+
+  /// Flat points that are not already covered by a structured section (mirrors Record.details()).
+  var ungroupedPoints: [String] {
+    let covered = Set(sections.flatMap(\.points))
+    return points.filter { !covered.contains($0) }
+  }
+
+  var allPoints: [String] {
+    var seen = Set<String>()
+    var result: [String] = []
+    for p in sections.flatMap(\.points) + points {
+      if seen.insert(p).inserted { result.append(p) }
+    }
+    return result
+  }
 
   var day: String { String(local_start.prefix(10)) }
   var month: String { String(local_start.prefix(7)) }
@@ -247,7 +323,7 @@ struct Capture: Codable, Identifiable, Hashable {
   var minutes: Int { max(1, Int((duration / 60).rounded())) }
 
   var lines: [String] {
-    Array(Set(points + summary.components(separatedBy: .init(charactersIn: ".;\n"))))
+    Array(Set(allPoints + summary.components(separatedBy: .init(charactersIn: ".;\n"))))
       .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.sorted()
   }
 
@@ -279,7 +355,9 @@ struct Capture: Codable, Identifiable, Hashable {
 
   func matches(_ q: String) -> Bool {
     q.isEmpty
-      || ([title, summary, day] + tags + points).contains { $0.localizedCaseInsensitiveContains(q) }
+      || ([title, summary, day] + tags + sections.map(\.title) + allPoints).contains {
+        $0.localizedCaseInsensitiveContains(q)
+      }
   }
 
   var markdownDocument: String {
@@ -292,10 +370,16 @@ struct Capture: Codable, Identifiable, Hashable {
     }
     out.append("")
     out.append(summary)
-    if !points.isEmpty {
+    for sec in sections {
       out.append("")
-      out.append("## Key Points")
-      for point in points { out.append("- \(point)") }
+      out.append("### \(sec.title)")
+      for point in sec.points { out.append("- \(point)") }
+    }
+    let extra = ungroupedPoints
+    if !extra.isEmpty {
+      out.append("")
+      out.append(sections.isEmpty ? "## Key Points" : "### Additional Points")
+      for point in extra { out.append("- \(point)") }
     }
     if !followUps.isEmpty {
       out.append("")
@@ -307,9 +391,15 @@ struct Capture: Codable, Identifiable, Hashable {
 
   var plainSummary: String {
     var out = ["\(title) (\(day) \(time), \(minutes) min)", "", summary]
-    if !points.isEmpty {
+    for sec in sections {
       out.append("")
-      for point in points { out.append("• \(point)") }
+      out.append(sec.title)
+      for point in sec.points { out.append("• \(point)") }
+    }
+    let extra = ungroupedPoints
+    if !extra.isEmpty {
+      out.append("")
+      for point in extra { out.append("• \(point)") }
     }
     return out.joined(separator: "\n")
   }
@@ -332,9 +422,24 @@ struct Capture: Codable, Identifiable, Hashable {
       "A two-minute film about the last ferry of the evening.",
     ]
     let topic = ["Studio", "Garden", "Travel"][i % 3]
+    let sampleSections: [CaptureSection] =
+      i == 0
+      ? [
+        CaptureSection(
+          id: "demo-0-sec-0", title: "Lighting",
+          points: ["Use a warmer key light"]),
+        CaptureSection(
+          id: "demo-0-sec-1", title: "Acoustics & Gear",
+          points: [
+            "We will send the microphone shortlist on Friday",
+            "Add a curtain behind the desk",
+          ]),
+      ]
+      : []
     return Capture(
       id: "demo-\(i)", title: titles[i], summary: briefs[i],
       local_start: "2026-05-\(24-i)T\(16-i/2):15:00+01:00", duration: Double(1020 - i * 68),
+      sections: sampleSections,
       points: i == 0
         ? [
           "Use a warmer key light", "We will send the microphone shortlist on Friday",

@@ -73,9 +73,11 @@ final class NotionTests: XCTestCase {
     let first = Capture.sample[0]
     let md = first.markdownDocument
     XCTAssertTrue(md.contains("# Studio lighting and sound"))
-    XCTAssertTrue(md.contains("## Key Points"))
+    XCTAssertTrue(md.contains("### Lighting"))
+    XCTAssertTrue(md.contains("### Acoustics & Gear"))
     XCTAssertTrue(md.contains("## Possible Follow-ups"))
     XCTAssertTrue(md.contains("#Studio"))
+    XCTAssertTrue(first.ungroupedPoints.isEmpty)
 
     XCTAssertEqual(RecapFormat.monthLabel("2026-05"), "May 2026")
     XCTAssertEqual(RecapFormat.weekRangeLabel("2026-05-18"), "18–24 May 2026")
@@ -84,6 +86,17 @@ final class NotionTests: XCTestCase {
       title: "18–24 May 2026", items: [first], topTags: [("Studio", 1)])
     XCTAssertTrue(digest.contains("# Recap Digest — 18–24 May 2026"))
     XCTAssertTrue(digest.contains("Studio lighting and sound"))
+  }
+
+  func testCaptureDecodesStructuredSectionsFromBackendJSON() throws {
+    let raw = """
+      {"id":"abc","title":"Weekly sync","summary":"Summary text","local_start":"2026-05-24T10:00:00+01:00","duration":600,"sections":[["Decisions",["Ship Friday"]],["Next Steps",["Write notes"]]],"points":["Ship Friday","Write notes","Extra note"],"tags":["Work"]}
+      """
+    let decoded = try JSONDecoder().decode(Capture.self, from: Data(raw.utf8))
+    XCTAssertEqual(decoded.sections.count, 2)
+    XCTAssertEqual(decoded.sections[0].title, "Decisions")
+    XCTAssertEqual(decoded.sections[0].points, ["Ship Friday"])
+    XCTAssertEqual(decoded.ungroupedPoints, ["Extra note"])
   }
 
   func testReportParserSummarizesJSON() {

@@ -15,7 +15,7 @@ struct CaptureList: View {
       HStack(spacing: 10) {
         HStack(spacing: 7) {
           Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-          TextField("Search titles, summaries, notes, dates, and topics", text: $store.query)
+          TextField("Search titles, notes, dates, and topics", text: $store.query)
             .textFieldStyle(.plain)
           if !store.query.isEmpty {
             Button("Clear", systemImage: "xmark.circle.fill") { store.query = "" }
@@ -26,29 +26,70 @@ struct CaptureList: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+        .frame(minWidth: 160, maxWidth: .infinity)
         .background(Color(nsColor: .controlBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 7))
         .overlay(
           RoundedRectangle(cornerRadius: 7)
-            .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+            .stroke(Color.primary.opacity(0.12), lineWidth: 1)
         )
+        .layoutPriority(0)
 
-        Picker("Month", selection: $store.selectedMonth) {
-          Text("All months").tag("")
-          ForEach(months, id: \.self) { m in
-            Text(RecapFormat.monthLabel(m)).tag(m)
+        Menu {
+          Button {
+            store.selectedMonth = ""
+          } label: {
+            if store.selectedMonth.isEmpty {
+              Label("All months", systemImage: "checkmark")
+            } else {
+              Text("All months")
+            }
           }
+          if !months.isEmpty {
+            Divider()
+            ForEach(months, id: \.self) { m in
+              Button {
+                store.selectedMonth = m
+              } label: {
+                if store.selectedMonth == m {
+                  Label(RecapFormat.monthLabel(m), systemImage: "checkmark")
+                } else {
+                  Text(RecapFormat.monthLabel(m))
+                }
+              }
+            }
+          }
+        } label: {
+          Label(
+            store.selectedMonth.isEmpty
+              ? "All months" : RecapFormat.monthLabel(store.selectedMonth),
+            systemImage: "calendar"
+          )
         }
-        .labelsHidden()
+        .menuStyle(.button)
         .fixedSize()
+        .layoutPriority(1)
+        .help("Filter recaps by month")
 
-        Picker("Sort", selection: $store.sortOrder) {
+        Menu {
           ForEach(LibrarySort.allCases) { order in
-            Text(order.rawValue).tag(order)
+            Button {
+              store.sortOrder = order
+            } label: {
+              if store.sortOrder == order {
+                Label(order.rawValue, systemImage: "checkmark")
+              } else {
+                Text(order.rawValue)
+              }
+            }
           }
+        } label: {
+          Label(store.sortOrder.rawValue, systemImage: "arrow.up.arrow.down")
         }
-        .labelsHidden()
+        .menuStyle(.button)
         .fixedSize()
+        .layoutPriority(1)
+        .help("Sort recaps")
       }
       .padding(.horizontal, 16)
       .padding(.vertical, 10)
@@ -408,19 +449,43 @@ struct CaptureReader: View {
         .background(Color(nsColor: .controlBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 10))
 
-        // Key points
-        if !item.points.isEmpty {
+        // Structured keypoint sections (full Siri Recaps export) + any extra flat points
+        if !item.sections.isEmpty {
+          VStack(alignment: .leading, spacing: 14) {
+            ForEach(item.sections) { sec in
+              VStack(alignment: .leading, spacing: 8) {
+                Text(sec.title)
+                  .font(.subheadline.weight(.semibold))
+                  .foregroundStyle(.secondary)
+                ForEach(sec.points.indices, id: \.self) { i in
+                  HStack(alignment: .top, spacing: 8) {
+                    Circle()
+                      .fill(Color.accentColor)
+                      .frame(width: 5, height: 5)
+                      .padding(.top, 6)
+                    Text(sec.points[i])
+                      .font(.body)
+                      .textSelection(.enabled)
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        let extraPoints = item.ungroupedPoints
+        if !extraPoints.isEmpty {
           VStack(alignment: .leading, spacing: 10) {
-            Text("Key Points")
+            Text(item.sections.isEmpty ? "Key Points" : "Additional Points")
               .font(.subheadline.weight(.semibold))
               .foregroundStyle(.secondary)
-            ForEach(item.points.indices, id: \.self) { i in
+            ForEach(extraPoints.indices, id: \.self) { i in
               HStack(alignment: .top, spacing: 8) {
                 Circle()
                   .fill(Color.accentColor)
                   .frame(width: 5, height: 5)
                   .padding(.top, 6)
-                Text(item.points[i])
+                Text(extraPoints[i])
                   .font(.body)
                   .textSelection(.enabled)
               }
@@ -594,12 +659,23 @@ struct DigestView: View {
         .frame(width: 175)
 
         if !keys.isEmpty {
-          Picker("Range", selection: Binding(get: { key }, set: { at = $0 })) {
+          Menu {
             ForEach(keys, id: \.self) { k in
-              Text(weekly ? RecapFormat.weekRangeLabel(k) : RecapFormat.monthLabel(k)).tag(k)
+              Button {
+                at = k
+              } label: {
+                let label = weekly ? RecapFormat.weekRangeLabel(k) : RecapFormat.monthLabel(k)
+                if k == key {
+                  Label(label, systemImage: "checkmark")
+                } else {
+                  Text(label)
+                }
+              }
             }
+          } label: {
+            Label(periodLabel, systemImage: "calendar")
           }
-          .labelsHidden()
+          .menuStyle(.button)
           .fixedSize()
         }
 

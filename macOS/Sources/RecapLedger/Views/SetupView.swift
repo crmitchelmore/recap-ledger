@@ -784,8 +784,9 @@ struct SetupView: View {
         HStack(spacing: 8) {
           TextField("Time zone", text: $store.draft.zone, prompt: Text("e.g. Europe/London"))
             .labelsHidden()
+            .multilineTextAlignment(.leading)
             .textFieldStyle(.roundedBorder)
-            .frame(width: 210)
+            .frame(minWidth: 160, idealWidth: 200, maxWidth: 210)
             .disabled(store.snapshot.managed)
           if !store.draft.isValidTimeZone {
             Image(systemName: "exclamationmark.triangle.fill")
@@ -826,13 +827,15 @@ struct SetupView: View {
       if let backup = store.snapshot.backup {
         LabeledContent("Last verified backup", value: backup)
       }
-      HStack(spacing: 10) {
-        Button(store.snapshot.managed ? "Back Up to Encrypted Storage" : "Back Up Database") {
-          store.run("backup")
+      VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 10) {
+          Button(store.snapshot.managed ? "Back Up to Encrypted Storage" : "Back Up Database") {
+            store.run("backup")
+          }
+          Button("Check Integrity") { store.run("check") }
+          Button("Archive Statistics") { store.run("stats") }
+          Button("Compact Database…") { compact = true }
         }
-        Button("Check Integrity") { store.run("check") }
-        Button("Archive Statistics") { store.run("stats") }
-        Button("Compact Database…") { compact = true }
       }
       if !store.snapshot.managed {
         Text(
