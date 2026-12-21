@@ -13,6 +13,7 @@ enum PermissionState: Equatable {
   case granted
   case denied
   case unavailable
+  case managedByWorker
   case demo
 
   var badgeTitle: String {
@@ -20,6 +21,7 @@ enum PermissionState: Equatable {
     case .granted: return "Granted"
     case .denied: return "Not granted"
     case .unavailable: return "Unknown"
+    case .managedByWorker: return "Managed by worker"
     case .demo: return "Sample mode"
     }
   }
@@ -31,6 +33,7 @@ enum SourceAccessState: Equatable {
   case permissionRequired
   case permissionDenied
   case notFound
+  case managedByWorker
   case demo
 
   var badgeTitle: String {
@@ -40,13 +43,14 @@ enum SourceAccessState: Equatable {
     case .permissionRequired: return "Access needed"
     case .permissionDenied: return "Denied"
     case .notFound: return "Not found"
+    case .managedByWorker: return "Managed by worker"
     case .demo: return "Sample data"
     }
   }
 
   var isHealthy: Bool {
     switch self {
-    case .ready, .accessibleNoStore, .demo: return true
+    case .ready, .accessibleNoStore, .managedByWorker, .demo: return true
     case .permissionRequired, .permissionDenied, .notFound: return false
     }
   }
@@ -59,7 +63,7 @@ struct PermissionSnapshot: Equatable {
   var customSource: Bool
 
   var needsAttention: Bool {
-    if fullDiskAccess == .demo { return false }
+    if fullDiskAccess == .demo || fullDiskAccess == .managedByWorker { return false }
     if customSource {
       return sourceAccess == .permissionRequired || sourceAccess == .permissionDenied
     }
@@ -75,6 +79,8 @@ struct PermissionSnapshot: Equatable {
       return "Required so Recap Ledger can read Siri’s local recap database. Nothing leaves this Mac."
     case .unavailable:
       return "Could not determine Full Disk Access status automatically. Run Diagnostics to verify."
+    case .managedByWorker:
+      return "Your local background worker handles Siri collection, so this window does not need Full Disk Access."
     case .demo:
       return "Sample mode uses bundled fictional recaps without checking live macOS permissions."
     }
@@ -98,6 +104,8 @@ struct PermissionSnapshot: Equatable {
       return customSource
         ? "The selected source folder does not exist on this Mac."
         : "Siri’s Daemon Containers folder is not present yet on this Mac."
+    case .managedByWorker:
+      return "The connected background worker collects Siri Recaps into this archive automatically."
     case .demo:
       return "Reading 9 bundled sample recaps."
     }
@@ -149,8 +157,18 @@ enum MacPermissions {
     }
   }
 
-  static func check(customSourcePath: String = "", demo: Bool = false) -> PermissionSnapshot {
+  static func check(
+    customSourcePath: String = "", demo: Bool = false, managed: Bool = false
+  ) -> PermissionSnapshot {
     if demo { return .sample }
+    if managed {
+      return PermissionSnapshot(
+        fullDiskAccess: .managedByWorker,
+        sourceAccess: .managedByWorker,
+        checkedAt: Date(),
+        customSource: !customSourcePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      )
+    }
     let trimmed = customSourcePath.trimmingCharacters(in: .whitespacesAndNewlines)
     let isCustom = !trimmed.isEmpty
 

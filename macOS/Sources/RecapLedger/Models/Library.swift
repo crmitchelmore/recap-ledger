@@ -502,53 +502,64 @@ struct DiagnosticsSummary: Equatable {
     var checks: [DiagnosticCheck] = []
 
     // 1. Source & Full Disk Access
+    let managed = permissions?.fullDiskAccess == .managedByWorker
     let sourceAccess = dict["source_access"] as? String ?? "unknown"
-    switch sourceAccess {
-    case "ok":
+    if managed && (sourceAccess == "full_disk_access_required" || sourceAccess == "denied") {
       checks.append(
         DiagnosticCheck(
           id: "source",
-          title: "Full Disk Access & Source",
-          detail: "Granted — Siri Recaps source folder is accessible.",
+          title: "Siri Recaps Source",
+          detail: "Managed by your local background worker — this app window does not need Full Disk Access.",
           status: .ok
         ))
-    case "full_disk_access_required":
-      checks.append(
-        DiagnosticCheck(
-          id: "source",
-          title: "Full Disk Access",
-          detail: "Not granted — enable Full Disk Access for Recap Ledger in System Settings.",
-          status: .warning,
-          action: .openFullDiskAccess
-        ))
-    case "denied":
-      checks.append(
-        DiagnosticCheck(
-          id: "source",
-          title: "Source Folder Access",
-          detail: "Permission denied when opening the configured source folder.",
-          status: .warning,
-          action: .openFullDiskAccess
-        ))
-    case "missing":
-      let fdaOK = permissions?.fullDiskAccess == .granted
-      checks.append(
-        DiagnosticCheck(
-          id: "source",
-          title: "Siri Recaps Source",
-          detail: fdaOK
-            ? "Full Disk Access is granted, but no Siri Recaps folder exists on this Mac yet."
-            : "Siri Recaps folder was not found on this Mac yet.",
-          status: .neutral
-        ))
-    default:
-      checks.append(
-        DiagnosticCheck(
-          id: "source",
-          title: "Siri Recaps Source",
-          detail: "Could not inspect the source folder.",
-          status: .warning
-        ))
+    } else {
+      switch sourceAccess {
+      case "ok":
+        checks.append(
+          DiagnosticCheck(
+            id: "source",
+            title: "Full Disk Access & Source",
+            detail: "Granted — Siri Recaps source folder is accessible.",
+            status: .ok
+          ))
+      case "full_disk_access_required":
+        checks.append(
+          DiagnosticCheck(
+            id: "source",
+            title: "Full Disk Access",
+            detail: "Not granted — enable Full Disk Access for Recap Ledger in System Settings.",
+            status: .warning,
+            action: .openFullDiskAccess
+          ))
+      case "denied":
+        checks.append(
+          DiagnosticCheck(
+            id: "source",
+            title: "Source Folder Access",
+            detail: "Permission denied when opening the configured source folder.",
+            status: .warning,
+            action: .openFullDiskAccess
+          ))
+      case "missing":
+        let fdaOK = permissions?.fullDiskAccess == .granted
+        checks.append(
+          DiagnosticCheck(
+            id: "source",
+            title: "Siri Recaps Source",
+            detail: fdaOK
+              ? "Full Disk Access is granted, but no Siri Recaps folder exists on this Mac yet."
+              : "Siri Recaps folder was not found on this Mac yet.",
+            status: .neutral
+          ))
+      default:
+        checks.append(
+          DiagnosticCheck(
+            id: "source",
+            title: "Siri Recaps Source",
+            detail: "Could not inspect the source folder.",
+            status: .warning
+          ))
+      }
     }
 
     // 2. Local Archive
@@ -648,9 +659,13 @@ struct DiagnosticsSummary: Equatable {
         status: tlsOK ? .ok : .warning
       ))
 
-    let issues = (dict["issues"] as? [String]) ?? []
+    let rawIssues = (dict["issues"] as? [String]) ?? []
+    let issues =
+      managed
+      ? rawIssues.filter { !$0.localizedCaseInsensitiveContains("Full Disk Access") }
+      : rawIssues
     let warningCount = checks.filter { $0.status == .warning }.count
-    let overallOK = (dict["ok"] as? Bool ?? (warningCount == 0)) && warningCount == 0
+    let overallOK = warningCount == 0 && issues.isEmpty
 
     let headline =
       overallOK

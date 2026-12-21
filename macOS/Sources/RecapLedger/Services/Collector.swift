@@ -87,7 +87,8 @@ enum Collector {
   }
 
   func refreshPermissions() {
-    permissions = MacPermissions.check(customSourcePath: draft.source, demo: demo)
+    permissions = MacPermissions.check(
+      customSourcePath: draft.source, demo: demo, managed: snapshot.managed)
   }
 
   var dirty: Bool { !demo && draft != snapshot.config }

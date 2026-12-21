@@ -130,14 +130,16 @@ struct SetupView: View {
       // Row 1: Full Disk Access (live TCC functional probe)
       HStack(alignment: .center, spacing: 12) {
         Image(
-          systemName: store.permissions.fullDiskAccess == .granted
+          systemName: (store.permissions.fullDiskAccess == .granted
+            || store.permissions.fullDiskAccess == .managedByWorker)
             ? "checkmark.shield.fill"
             : (store.permissions.fullDiskAccess == .denied
               ? "exclamationmark.shield.fill" : "shield")
         )
         .font(.title3)
         .foregroundStyle(
-          store.permissions.fullDiskAccess == .granted
+          (store.permissions.fullDiskAccess == .granted
+            || store.permissions.fullDiskAccess == .managedByWorker)
             ? Color.green
             : (store.permissions.fullDiskAccess == .denied ? Color.orange : Color.secondary)
         )
@@ -155,7 +157,8 @@ struct SetupView: View {
 
         statusPill(
           store.permissions.fullDiskAccess.badgeTitle,
-          color: store.permissions.fullDiskAccess == .granted
+          color: (store.permissions.fullDiskAccess == .granted
+            || store.permissions.fullDiskAccess == .managedByWorker)
             ? .green : (store.permissions.fullDiskAccess == .denied ? .orange : .secondary)
         )
       }

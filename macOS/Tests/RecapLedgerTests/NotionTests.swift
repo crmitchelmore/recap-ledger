@@ -104,6 +104,13 @@ final class NotionTests: XCTestCase {
     XCTAssertEqual(parsed.checks.first?.action, .openFullDiskAccess)
     XCTAssertEqual(parsed.checks.first?.status, .warning)
     XCTAssertTrue(parsed.checks.contains(where: { $0.id == "archive" && $0.status == .ok }))
+
+    let managedPerms = MacPermissions.check(managed: true)
+    XCTAssertEqual(managedPerms.fullDiskAccess, .managedByWorker)
+    XCTAssertFalse(managedPerms.needsAttention)
+    let managedDiag = DiagnosticsSummary.parse(fdaMissing, permissions: managedPerms)
+    XCTAssertTrue(managedDiag.overallOK)
+    XCTAssertEqual(managedDiag.checks.first?.status, .ok)
   }
 
   func testPermissionsProbeHandlesTempFolderAndMissingPath() throws {
