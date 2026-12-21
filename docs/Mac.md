@@ -29,7 +29,7 @@ The demo uses nine fictional captures, has no live destinations and does not tou
 
 Local files are optional. The default export directory lives inside the archive. To use Obsidian, choose Markdown and a private dedicated subfolder of your vault. Existing directories must be owned by your user with mode 0700. A vault or folder may sync content to other devices. Never change permissions on an entire shared vault just to export.
 
-For Notion, follow the [connection guide](../README.md#notion). Add the integration token to Keychain Access, enter the parent page UUID and save. Preview the export before enabling a recurring schedule. **Verify & Sync** can write to Notion. File exports and Notion sync cover the entire archive, including captures outside the current filter.
+For Notion, follow the [connection guide](Notion.md). Select **Connect Notion** or supply an integration token, choose your destination page and save. Preview the export before enabling a recurring schedule. **Verify & Sync** can write to Notion. File exports and Notion sync cover the entire archive, including captures outside the current filter.
 
 ![File formats and Notion setup](destinations.png)
 

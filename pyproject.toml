@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "recap-ledger"
-version = "2.1.0"
+version = "2.2.0"
 description = "Private, local-first macOS archive and streaming exporter for Siri Recaps"
 readme = "README.md"
 license = "MIT"

@@ -10,13 +10,13 @@ from uuid import UUID
 if __name__ == "__main__":
     sys.path.append(str(Path(__file__).resolve().parents[1]))
 
-from recap_ledger import ledger, recaps, provenance
+from recap_ledger import ledger, recaps, provenance, notion
 from recap_ledger.private_io import Problem, private_dir, private_file, staged, publish
 
 STATE = recaps.STATE
 DEFAULTS = dict(interval=360, enabled=False, formats=[], source="", output="", parent="",
                 verify=True, stale=48, topics=True, timing=True, context=False, notion=False,
-                zone="Europe/London", lockWait=5)
+                zone="Europe/London", lockWait=5, credential="")
 
 
 def read(path, default):
@@ -97,6 +97,10 @@ def main():
     managed = bool(service)
     cfg_path = STATE/"desktop.json"
     cfg = settings(read(cfg_path, {}), managed)
+    if mode == "disconnect" and not managed:
+        cfg.update(notion=False, parent="", credential="")
+        write(cfg_path, cfg)
+        return dict(message="Disconnected")
     if mode == "save":
         cfg = settings(request["config"], managed)
         if cfg["output"]:
@@ -139,7 +143,12 @@ def main():
         import io
         from contextlib import redirect_stdout, redirect_stderr
         buf = io.StringIO()
-        with redirect_stdout(buf), redirect_stderr(buf):
+        # A revoked or changed app binding must never fall back to an unrelated CLI token.
+        bound = cfg["notion"] and cfg["credential"] and not managed
+        grant = None
+        if bound and request.get("config", {}).get("credential") == cfg["credential"]:
+            grant = request.get("accessToken")
+        with redirect_stdout(buf), redirect_stderr(buf), notion.desktop_token(grant if bound else None, bool(bound)):
             code = recaps.main(args)
         if code in (0, 2) and mode == "collect" and (cfg["topics"] or cfg["context"]):
             metadata = STATE/"metadata.json"

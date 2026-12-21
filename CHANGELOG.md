@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.0
+
+- Added browser authorisation, a native page chooser, access testing and connection management for standalone Mac users.
+- Added direct token entry with Keychain storage. Existing managed worker integrations remain separate.
+- Browser sign-in needs a configured Notion OAuth registration. See the [connection guide](docs/Notion.md).
+
 ## 2.1.0
 
 - Added a native Mac library, menu bar controls and guided source, schedule and destination setup.

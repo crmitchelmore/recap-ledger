@@ -141,6 +141,10 @@ Use one writer per folder. Recap Ledger checks saved hashes before replacing fil
 
 ## Notion
 
+**Mac app** — [Connect Notion and select a page](docs/Notion.md). Browser sign-in requires the hosted OAuth registration. You can also enter an integration token in the app. Both paths store credentials in Keychain. Managed installations keep their own connector.
+
+**Command line** — use the separate CLI credentials below.
+
 > [!WARNING]
 > Publishing sends archived titles, summaries, key points and local dates and times to Notion. Inherited permissions apply. Keep personal notes and comments off generated pages because a refresh can replace their blocks.
 

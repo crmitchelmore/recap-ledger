@@ -39,3 +39,14 @@
 !/.codex/environments/environment.toml
 !/CHANGELOG.md
 !/recap_ledger/desktop.py
+!/macOS/Tests/
+!/macOS/Tests/RecapLedgerTests/
+!/macOS/Tests/RecapLedgerTests/*.swift
+!/oauth/
+!/oauth/package.json
+!/oauth/api/
+!/oauth/api/*.js
+!/oauth/lib/
+!/oauth/lib/*.mjs
+!/oauth/*.test.mjs
+!/oauth/.vercelignore

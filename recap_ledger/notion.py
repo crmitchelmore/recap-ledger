@@ -1,7 +1,8 @@
 """One-way monthly Notion projection. Only reads have automatic network retries."""
 import email.utils, hashlib, http.client, json, math, os, re, ssl, subprocess, time, unicodedata
 from collections import defaultdict
-from contextlib import closing
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -570,7 +571,24 @@ def sync(db, api: Notion, parent: str, verify: bool = False, *, dry_run: bool = 
     return dict(months=len(order), changed=len(changed), resumed=len(pending))
 
 
+_desktop_grant = ContextVar("notion_grant", default=None)
+
+
+@contextmanager
+def desktop_token(value: str | None, bound: bool):
+    reset = _desktop_grant.set((value or "") if bound else None)
+    try:
+        yield
+    finally:
+        _desktop_grant.reset(reset)
+
+
 def load_token(home: Path | None = None) -> str:
+    grant = _desktop_grant.get()
+    if grant is not None:
+        if not grant:
+            raise Problem("Reconnect Notion in Destinations and save the selected page")
+        return grant
     if token := os.getenv("NOTION_TOKEN"):
         return token
     env = {"PATH": "/usr/bin:/bin", "HOME": str(home or Path.home())}

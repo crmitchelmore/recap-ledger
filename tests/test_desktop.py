@@ -52,3 +52,31 @@ class DesktopTests(unittest.TestCase):
 
     def test_managed_never_uses_direct_notion(self):
         self.assertNotIn("--parent", ui.cli(ui.settings(dict(notion=True), managed=True), direct=False))
+
+    def test_disconnect_only_changes_notion_settings(self):
+        self.config.update(notion=True, parent="a"*32, credential="account")
+        self.call("save")
+        self.call("disconnect")
+        cfg=self.call("refresh")["config"]
+        self.assertFalse(cfg["notion"])
+        self.assertEqual(cfg["credential"], "")
+        self.assertEqual(cfg["parent"], "")
+        self.assertEqual(cfg["formats"], ["jsonl"])
+
+    def test_missing_app_grant_never_falls_back(self):
+        with patch.dict("os.environ", NOTION_TOKEN="other-account"):
+            with ui.notion.desktop_token(None, True):
+                with self.assertRaises(ui.Problem):
+                    ui.notion.load_token()
+            with ui.notion.desktop_token("selected-account", True):
+                self.assertEqual(ui.notion.load_token(), "selected-account")
+            self.assertEqual(ui.notion.load_token(), "other-account")
+
+    def test_missing_grant_preserves_local_collection(self):
+        self.config.update(notion=True, parent="a"*32, credential="account")
+        self.call("save")
+        with patch.dict("os.environ", NOTION_TOKEN="unrelated"), patch.object(ui.notion.Notion, "request", side_effect=AssertionError) as send:
+            result=self.call("collect")
+            self.assertTrue(result["failed"])
+            send.assert_not_called()
+            self.assertEqual(len(self.call("refresh")["rows"]),1)

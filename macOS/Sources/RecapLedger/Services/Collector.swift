@@ -5,12 +5,13 @@ enum Collector {
   struct Request: Encodable {
     var mode: String
     var config: Settings
+    var accessToken: String?
   }
   struct Answer: Decodable {
     var message: String
     var failed: Bool?
   }
-  static func send(_ action: String, _ cfg: Settings) throws -> Data {
+  static func send(_ action: String, _ cfg: Settings, token: String? = nil) throws -> Data {
     let p = Process()
     let tools = [
       "/opt/homebrew/bin/python3", "/usr/local/bin/python3",
@@ -31,7 +32,7 @@ enum Collector {
     p.standardError = FileHandle.nullDevice
     try p.run()
     try input.fileHandleForWriting.write(
-      contentsOf: JSONEncoder().encode(Request(mode: action, config: cfg)))
+      contentsOf: JSONEncoder().encode(Request(mode: action, config: cfg, accessToken: token)))
     try input.fileHandleForWriting.close()
     let data = output.fileHandleForReading.readDataToEndOfFile()
     p.waitUntilExit()
@@ -81,7 +82,10 @@ enum Collector {
       draft = snapshot.config
       return
     }
-    let cfg = draft
+    let cfg = mode == "scheduled" ? snapshot.config : draft
+    let needsGrant =
+      !snapshot.managed && cfg.notion && !cfg.credential.isEmpty
+      && ["collect", "scheduled", "preview", "verify", "export"].contains(mode)
     if dirty && mode != "save" && mode != "scheduled" && mode != "refresh" {
       notice = "Save your changes first."
       return
@@ -95,7 +99,12 @@ enum Collector {
           () -> (Data, String) in
           var msg = ""
           if mode != "refresh" {
-            let response = try Collector.send(mode == "scheduled" ? "collect" : mode, cfg)
+            var token: String?
+            if needsGrant {
+              token = try? await NotionAPI.shared.authorizedToken(cfg.credential)
+            }
+            let response = try Collector.send(
+              mode == "scheduled" ? "collect" : mode, cfg, token: token)
             msg = try JSONDecoder().decode(Collector.Answer.self, from: response).message
           }
           return (try Collector.send("refresh", cfg), msg)

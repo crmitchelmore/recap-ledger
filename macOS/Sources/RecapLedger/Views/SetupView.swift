@@ -151,13 +151,16 @@ struct SetupView: View {
   }
   @ViewBuilder var destinations: some View {
     Section("Notion") {
-      Toggle(
-        "Sync monthly pages",
-        isOn: Binding(
-          get: { store.draft.notion },
-          set: { v in if v { publish = true } else { store.draft.notion = false } }))
-      if store.draft.notion {
-        if store.snapshot.managed {
+      if !store.snapshot.managed {
+        NotionConnectionView(setup: section != nil)
+      } else {
+        Toggle(
+          "Sync monthly pages",
+          isOn: Binding(
+            get: { store.draft.notion },
+            set: { v in if v { publish = true } else { store.draft.notion = false } }))
+        if store.draft.notion {
+
           Label("Connected through the local worker", systemImage: "checkmark.circle")
             .foregroundStyle(.green)
           if let target = store.snapshot.destination, let url = URL(string: target),
@@ -169,22 +172,10 @@ struct SetupView: View {
           Text(
             "Topic visibility follows the Source setting. Saving a change updates existing pages on the next sync."
           ).font(.caption).foregroundStyle(.secondary)
-        } else {
-          TextField("Parent page UUID", text: $store.draft.parent)
-          Text(
-            "Share a private parent page with your integration. In Keychain Access, add a generic password named RecapLedger with your Notion token as the password."
-          ).foregroundStyle(.secondary)
-          Button("Open Keychain Access") {
-            NSWorkspace.shared.open(
-              URL(fileURLWithPath: "/System/Library/CoreServices/Applications/Keychain Access.app"))
-          }
+
+          Toggle("Verify unchanged pages on every run", isOn: $store.draft.verify)
+          Button("Verify & Sync") { store.run("verify") }.disabled(store.dirty || section != nil)
         }
-        Toggle("Verify unchanged pages on every run", isOn: $store.draft.verify)
-        if !store.snapshot.managed {
-          Button("Preview Notion Changes") { store.run("preview") }.disabled(
-            store.dirty || section != nil)
-        }
-        Button("Verify & Sync") { store.run("verify") }.disabled(store.dirty || section != nil)
       }
     }
     Section("File exports") {

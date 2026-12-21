@@ -28,12 +28,13 @@ cat >"$dest/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>org.recapledger.desktop</string></array></dict></array>
 <key>CFBundleIconFile</key><string>RecapLedger</string>
 <key>CFBundleExecutable</key><string>RecapLedger</string>
 <key>CFBundleIdentifier</key><string>$id</string>
 <key>CFBundleName</key><string>Recap Ledger</string>
-<key>CFBundleShortVersionString</key><string>2.1.0</string>
-<key>CFBundleVersion</key><string>210</string>
+<key>CFBundleShortVersionString</key><string>2.2.0</string>
+<key>CFBundleVersion</key><string>220</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>

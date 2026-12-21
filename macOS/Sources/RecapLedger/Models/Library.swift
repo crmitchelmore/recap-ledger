@@ -5,6 +5,7 @@ struct Settings: Codable, Equatable {
   var enabled = false, verify = true, topics = true, timing = true, context = false, notion = false
   var source = "", output = "", parent = "", zone = "Europe/London"
   var formats: [String] = []
+  var credential = ""
 }
 
 struct Capture: Codable, Identifiable {

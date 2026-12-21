@@ -52,3 +52,9 @@ jobs:
         run: |
           ./script/build_and_run.sh --build
           codesign --verify --strict "dist/Recap Ledger.app"
+      - name: Test native callback and page selection
+        if: runner.os == 'macOS' && matrix.python-version == '3.14'
+        run: swift test --package-path macOS
+      - name: Test Notion token broker offline
+        if: runner.os == 'Linux' && matrix.python-version == '3.14'
+        run: node --test oauth/flow.test.mjs
