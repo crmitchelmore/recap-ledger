@@ -15,6 +15,9 @@ struct NotionConnectionView: View {
   var selected: Bool {
     connected && !store.draft.parent.isEmpty && store.draft.credential == login.binding
   }
+  var hasAnyNotionConfig: Bool {
+    connected || !store.draft.parent.isEmpty || !store.draft.credential.isEmpty || store.draft.notion
+  }
 
   var body: some View {
     Group {
@@ -23,12 +26,18 @@ struct NotionConnectionView: View {
         if connected {
           Label("1. Connected to \(login.workspace)", systemImage: "checkmark.circle.fill")
             .foregroundStyle(.green)
+        } else if hasAnyNotionConfig {
+          Label("1. Saved Notion configuration", systemImage: "key.fill")
+            .foregroundStyle(.orange)
         } else {
           Label("1. Connect your Notion workspace", systemImage: "1.circle")
             .foregroundStyle(.primary)
         }
         Spacer()
         if login.busy { ProgressView().controlSize(.small) }
+        if hasAnyNotionConfig {
+          Button("Disconnect…", role: .destructive) { remove = true }
+        }
         Button(connected ? "Reconnect" : "Connect Notion") { connect(nil) }
           .buttonStyle(.borderedProminent)
       }
@@ -142,9 +151,13 @@ struct NotionConnectionView: View {
         Toggle("Sync monthly pages", isOn: $store.draft.notion)
         TextField("Parent page UUID", text: $store.draft.parent)
           .textFieldStyle(.roundedBorder)
-        if !setup {
-          Button("Preview Changes") { store.run("preview") }
-            .disabled(store.dirty || !store.draft.notion)
+        HStack(spacing: 10) {
+          if !setup {
+            Button("Preview Changes") { store.run("preview") }
+              .disabled(store.dirty || !store.draft.notion)
+          }
+          Spacer()
+          Button("Disconnect…", role: .destructive) { remove = true }
         }
       }
 
@@ -166,12 +179,14 @@ struct NotionConnectionView: View {
       Text("Everyone with access to the destination can read these recaps. Use a private page.")
     }
     .confirmationDialog("Disconnect Notion on this Mac?", isPresented: $remove) {
-      Button("Disconnect", role: .destructive) { disconnect(false) }
+      Button("Disconnect", role: .destructive) { disconnect(!connected) }
     } message: {
       Text(
-        login.manual
-          ? "Remove the saved token. Revoke it separately in Notion. Exported pages stay in place."
-          : "This revokes the OAuth grant and removes the local credential. Exported pages stay in place."
+        !connected
+          ? "Clear the saved Notion destination and remove any stored credential on this Mac. Exported pages stay in place."
+          : (login.manual
+            ? "Remove the saved token. Revoke it separately in Notion. Exported pages stay in place."
+            : "This revokes the OAuth grant and removes the local credential. Exported pages stay in place.")
       )
     }
     .sheet(isPresented: $picker) {
