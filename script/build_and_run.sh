@@ -14,6 +14,7 @@ swift build --package-path macOS -c release -j 4
 bin="$(swift build --package-path macOS -c release --show-bin-path)/RecapLedger"
 mkdir -p dist
 stage="$(mktemp -d "$PWD/dist/package.XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
 dest="$stage/Recap Ledger.app/Contents"
 mkdir -p "$dest/MacOS" "$dest/Resources/recap_ledger"
 install -m 755 "$bin" "$dest/MacOS/RecapLedger"
@@ -44,12 +45,35 @@ codesign -s - --force "$stage/Recap Ledger.app"
 codesign --verify --strict "$stage/Recap Ledger.app"
 if [[ -d "$app" ]]; then mv "$app" "$stage/Previous.app"; fi
 mv "$stage/Recap Ledger.app" "$app"
+
+launch_app="$app"
+if [[ -z "${CI:-}" ]]; then
+  if [[ -w "/Applications" ]]; then
+    apps_dir="/Applications"
+  else
+    apps_dir="$HOME/Applications"
+    mkdir -p "$apps_dir"
+  fi
+  installed="$apps_dir/Recap Ledger.app"
+  install_tmp="$apps_dir/.Recap Ledger.app.staging.$$"
+  rm -rf "$install_tmp"
+  ditto "$app" "$install_tmp"
+  rm -rf "$installed"
+  mv "$install_tmp" "$installed"
+  codesign --verify --strict "$installed"
+  # Remove stale duplicate in ~/Applications if we installed into /Applications.
+  if [[ "$apps_dir" == "/Applications" && -d "$HOME/Applications/Recap Ledger.app" ]]; then
+    rm -rf "$HOME/Applications/Recap Ledger.app"
+  fi
+  launch_app="$installed"
+fi
+
 case "$mode" in
-  --build) echo "$app";;
-  run) open -n "$app";;
-  --verify) open -n "$app" --args --demo; sleep 2; pgrep -x RecapLedger >/dev/null;;
-  --demo) open -n "$app" --args --demo;;
-  --debug) lldb -- "$app/Contents/MacOS/RecapLedger";;
-  --telemetry|--logs) open -n "$app"; /usr/bin/log stream --info --style compact --predicate 'process == "RecapLedger"';;
+  --build) echo "$launch_app";;
+  run) open "$launch_app";;
+  --verify) open -n "$launch_app" --args --demo; sleep 2; pgrep -x RecapLedger >/dev/null;;
+  --demo) open -n "$launch_app" --args --demo;;
+  --debug) lldb -- "$launch_app/Contents/MacOS/RecapLedger";;
+  --telemetry|--logs) open "$launch_app"; /usr/bin/log stream --info --style compact --predicate 'process == "RecapLedger"';;
   *) exit 2;;
 esac

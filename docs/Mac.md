@@ -10,7 +10,7 @@ Install the Xcode command line tools and Python. In the root of this checkout, r
 ./script/build_and_run.sh --demo
 ```
 
-The demo uses nine fictional captures, has no live destinations and does not touch your archive. Choose **Leave Demo** to open the live library. For normal launches, run `./script/build_and_run.sh` or move `dist/Recap Ledger.app` to Applications and open it there. The script builds for the current Mac and signs locally. No notarised download is required to build from source. Only run code you trust.
+The demo uses nine fictional captures, has no live destinations and does not touch your archive. Choose **Leave Demo** to open the live library. For normal launches, run `./script/build_and_run.sh`, which builds, signs locally, installs `Recap Ledger.app` into `/Applications` (or `~/Applications`), and opens it. No notarised download is required to build from source. Only run code you trust.
 
 ![Recap Ledger showing fictional recaps](library.png)
 
